@@ -9,7 +9,7 @@ on:
       server_url:
         description: "Server address the app connects to (e.g. https://print.yourdomain.com)"
         required: true
-        default: "https://print.yourdomain.com"
+        default: "http://localhost:8080"
 
 jobs:
   build:
