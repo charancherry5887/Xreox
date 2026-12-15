@@ -1,0 +1,15 @@
+{
+  "name": "printqr-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "PrintQR cloud server: shops, uploads, pricing, print jobs, live updates",
+  "main": "src/server.js",
+  "engines": { "node": ">=22.5" },
+  "scripts": {
+    "start": "node --no-warnings src/server.js",
+    "test": "node --no-warnings --test test/pricing.test.js"
+  },
+  "dependencies": {
+    "pdf-lib": "^1.17.1"
+  }
+}

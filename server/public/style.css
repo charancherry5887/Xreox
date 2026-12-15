@@ -1,0 +1,25 @@
+:root{color-scheme:light;--bg:#eef0f7;--card:#fff;--soft:#f3f5fb;--ink:#0b1433;--mut:#5a6386;--line:#dde1ee;--navy:#0b1433;--blue:#3b4fd8;--teal:#4fc1c6;--yel:#f7e463;--red:#e8452c;--green:#1f9d6b}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Red Hat Text",system-ui,-apple-system,"Segoe UI",sans-serif}
+h1,h2,h3{font-family:"Red Hat Display",system-ui,sans-serif;line-height:1.15;margin:0 0 8px}
+a{color:var(--blue)}
+input,select,button,textarea{font:inherit;font-size:16px;color:inherit}
+input,select{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:#fff;min-height:44px}
+label{display:grid;gap:4px;font-size:14px;font-weight:500}
+:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+.mut{color:var(--mut);font-size:14px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:var(--blue);color:#fff;border:0;border-radius:10px;padding:10px 18px;min-height:44px;font-weight:700;cursor:pointer;text-decoration:none}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.ghost{background:#fff;color:var(--ink);border:1px solid var(--line)}
+.btn.red{background:var(--red)}.btn.green{background:var(--green)}
+.wide{width:100%}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px}
+.err{color:var(--red);font-size:14px;font-weight:500;margin:0}.err:empty{display:none}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--teal);width:0;transition:width .2s}
+.pill{display:inline-block;font-size:12px;font-weight:700;padding:2px 10px;border-radius:999px;white-space:nowrap}
+.s-waiting{background:var(--yel);color:var(--navy)}.s-approved,.s-printing{background:var(--teal);color:var(--navy)}
+.s-done{background:var(--navy);color:#fff}.s-rejected,.s-failed{background:var(--red);color:#fff}.s-cancelled{background:var(--line);color:var(--mut)}
+.top{background:var(--navy);color:#fff}
+.logo{font:800 22px "Red Hat Display",sans-serif;color:#fff;text-decoration:none}.logo b{color:var(--yel)}
+.hidden{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}

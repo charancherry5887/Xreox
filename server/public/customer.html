@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Print at shop</title>
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700;800&family=Red+Hat+Text:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/style.css">
+<style>
+body{background:#fff}
+.wrap{max-width:480px;margin:0 auto;padding:0 18px 32px}
+.head{background:var(--navy);color:#fff;padding:18px}
+.head .wrap{padding:0}
+.head small{color:#c9cfee;display:block;font-size:13px}
+.head h1{font-size:26px;font-weight:800;margin:2px 0}
+.status{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#c9cfee}
+.status i{width:8px;height:8px;border-radius:50%;background:#8b93b8}.status.on i{background:#5ee0a0}
+form{display:grid;gap:14px;margin-top:18px}
+.drop{border:2px dashed var(--line);border-radius:12px;padding:20px;text-align:center;cursor:pointer;color:var(--mut);display:block}
+.drop:focus-within,.drop.over{border-color:var(--blue);background:var(--soft)}
+.drop input{position:absolute;opacity:0;width:1px;height:1px}
+.drop strong{color:var(--blue);font-size:17px;display:block}
+.fl{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;font-size:14px;background:var(--soft);border-radius:8px;padding:8px 10px}
+.fl span{overflow-wrap:anywhere}.fl b{white-space:nowrap}.fl.bad{color:var(--red)}
+.fl button{background:none;border:0;cursor:pointer;min-width:36px;min-height:36px;color:var(--mut);font-size:18px}
+.fl .bar{grid-column:1/-1}
+#files{display:grid;gap:6px}
+.seg{display:grid;grid-template-columns:76px 1fr 1fr;gap:6px;align-items:center;font-size:14px;font-weight:500}
+.seg button,.cop button{border:1px solid var(--line);background:#fff;border-radius:8px;min-height:44px;cursor:pointer;font-weight:700}
+.seg button[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:#fff}
+.cop{display:grid;grid-template-columns:76px 48px 1fr 48px;gap:6px;align-items:center;font-size:14px;font-weight:500}
+.cop output{text-align:center;font-weight:800;font-size:20px}
+.quote{background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:12px 14px;font-size:14px}
+.qt{display:flex;justify-content:space-between;align-items:baseline}
+.qt strong{font:800 34px "Red Hat Display",sans-serif;color:var(--blue)}
+.note{color:#1f8f95;font-weight:700}
+.track{text-align:center;padding-top:22px}
+.tok{font:800 72px "Red Hat Display",sans-serif;color:var(--blue);line-height:1}
+.steps{list-style:none;padding:0;margin:18px 0;text-align:left;display:grid;gap:4px}
+.steps li{padding:10px 12px 10px 42px;position:relative;color:var(--mut);border-radius:8px}
+.steps li::before{content:"";position:absolute;left:12px;top:13px;width:18px;height:18px;border-radius:50%;border:2px solid var(--line)}
+.steps li.did{color:var(--ink)}.steps li.did::before{background:var(--teal);border-color:var(--teal)}
+.steps li.now{color:var(--ink);font-weight:700;background:var(--soft)}.steps li.now::before{border-color:var(--blue);background:var(--yel)}
+.track .quote{text-align:left;margin-bottom:14px}
+.center{text-align:center;padding:60px 0}
+</style></head><body>
+<header class=head><div class=wrap>
+<small>Printing at</small><h1 id=shopName>Loading…</h1>
+<span id=online class=status><i></i><span>Checking shop…</span></span>
+</div></header>
+<main class=wrap id=app><p class="center mut">Loading…</p></main>
+
+<template id=tplForm>
+<form id=f novalidate>
+<label>Your name<input id=name autocomplete=name maxlength=60 placeholder="e.g. Priya" required></label>
+<label class=drop id=drop><input id=file type=file multiple accept=".pdf,.jpg,.jpeg,.png,.docx,.doc,application/pdf,image/*">
+<strong>Upload file</strong><span>PDF, photo or Word file · up to 25 MB</span></label>
+<div id=files></div>
+<label id=rangeBox class=hidden>Pages to print<input id=range placeholder="All pages, or e.g. 1-5, 8" inputmode=text></label>
+<div class=seg role=group aria-label="Print colour"><span>Print</span><button type=button data-color=0>B&amp;W</button><button type=button data-color=1>Color</button></div>
+<div class=seg role=group aria-label="Sides"><span>Sides</span><button type=button data-duplex=0>Single</button><button type=button data-duplex=1>Double</button></div>
+<div class=cop><span>Copies</span><button type=button data-cp=-1 aria-label="Fewer copies">−</button><output id=copies>1</output><button type=button data-cp=1 aria-label="More copies">+</button></div>
+<div id=quote class=quote aria-live=polite></div>
+<p id=err class=err role=alert></p>
+<button class="btn wide" id=send type=submit disabled>Send to shop</button>
+<p class=mut style="text-align:center;margin:0">Your file is deleted from our server after printing.</p>
+</form>
+</template>
+
+<script src="/shared/pricing.js"></script>
+<script src="/static/customer.js"></script>
+</body></html>

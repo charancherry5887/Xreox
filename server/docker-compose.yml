@@ -1,0 +1,25 @@
+# Runs the server plus Caddy, which gets a free HTTPS certificate automatically.
+# 1. Point your domain (e.g. print.yourdomain.com) to this server's IP.
+# 2. Put the same domain in Caddyfile and in .env (PUBLIC_URL).
+# 3. docker compose up -d
+services:
+  app:
+    build: .
+    env_file: .env
+    environment:
+      - DATA_DIR=/data
+      - TRUST_PROXY=1
+    volumes:
+      - appdata:/data
+    restart: unless-stopped
+  caddy:
+    image: caddy:2
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+    depends_on: [app]
+    restart: unless-stopped
+volumes:
+  appdata:
+  caddydata:

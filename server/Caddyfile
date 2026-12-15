@@ -1,0 +1,7 @@
+print.yourdomain.com {
+	encode gzip
+	# Long-lived live-update connections must not be buffered
+	reverse_proxy app:8080 {
+		flush_interval -1
+	}
+}

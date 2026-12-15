@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PrintQR · Shop dashboard</title>
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700;800&family=Red+Hat+Text:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/style.css">
+<style>
+.top .in{max-width:1200px;margin:0 auto;padding:12px 18px;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.top .shop{font-weight:700;margin-right:auto}
+.conn{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#c9cfee}.conn i{width:9px;height:9px;border-radius:50%;background:var(--red)}.conn.on i{background:#5ee0a0}
+.sw{display:inline-flex;align-items:center;gap:8px;font-size:14px;color:#fff;cursor:pointer;font-weight:500}
+.sw input{width:44px;height:24px;min-height:0;appearance:none;background:#ffffff40;border-radius:999px;border:0;position:relative;cursor:pointer;padding:0}
+.sw input::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:.2s}
+.sw input:checked{background:#5ee0a0}.sw input:checked::after{left:23px}
+.top .btn.ghost{background:transparent;color:#fff;border-color:#ffffff40;min-height:36px;padding:6px 12px}
+.layout{max-width:1200px;margin:0 auto;padding:18px;display:grid;grid-template-columns:200px minmax(0,1fr);gap:18px}
+@media(max-width:760px){.layout{grid-template-columns:minmax(0,1fr)}}
+nav.tabs{display:flex;flex-direction:column;gap:4px}
+@media(max-width:760px){nav.tabs{flex-direction:row;flex-wrap:wrap}}
+.tab{display:flex;justify-content:space-between;align-items:center;gap:8px;background:none;border:0;text-align:left;padding:10px 12px;border-radius:8px;cursor:pointer;min-height:44px;font-weight:500}
+.tab[aria-selected=true]{background:var(--blue);color:#fff}
+.tab b{background:var(--red);color:#fff;border-radius:999px;font-size:12px;padding:1px 8px}
+.stats{background:var(--navy);color:#fff;border-radius:12px;padding:14px;margin-top:10px;display:grid}
+.stats strong{font:800 30px "Red Hat Display",sans-serif;color:var(--yel)}.stats small{color:#c9cfee;font-size:13px}
+@media(max-width:760px){.stats{flex:1 1 100%}}
+.job{display:grid;grid-template-columns:84px minmax(0,1fr) auto;gap:14px;padding:14px;border:1px solid var(--line);border-radius:12px;margin-bottom:12px;background:#fff}
+.job.new{border-color:var(--blue);box-shadow:0 0 0 3px #3b4fd822}
+.thumb{width:84px;height:110px;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:#fafafa;display:grid;place-items:center;font-size:12px;color:var(--mut);text-decoration:none}
+.thumb canvas{width:100%;height:100%;object-fit:contain}
+.jt{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.tokn{font:800 22px "Red Hat Display",sans-serif;color:var(--blue)}
+.jp{font:800 24px "Red Hat Display",sans-serif;text-align:right}
+.spec{font-size:14px}.files{font-size:13px;color:var(--mut);overflow-wrap:anywhere}
+.act{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
+.price{display:flex;align-items:center;gap:4px;font-weight:700}.price input{width:100px;text-align:right}
+.act select{width:auto}
+@media(max-width:560px){.job{grid-template-columns:64px minmax(0,1fr)}.thumb{width:64px;height:84px}.jp{grid-column:2;text-align:left}}
+h2.sec{font-size:18px;margin:18px 0 10px}
+.empty{text-align:center;padding:50px 20px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
+.prow{display:grid;grid-template-columns:minmax(0,1fr) 130px 80px;gap:10px;align-items:center;margin-bottom:8px}
+.prow span{font-weight:500}.prow small{color:var(--mut)}
+.prow .in{display:flex;align-items:center;gap:4px;font-weight:700}.prow input{text-align:right}
+.auth{max-width:620px;margin:30px auto;padding:0 18px}
+.auth .card{display:grid;gap:14px}
+.switch{display:flex;gap:6px}.switch button{flex:1}
+.switch button[aria-pressed=true]{background:var(--blue);color:#fff;border-color:var(--blue)}
+#poster{max-width:420px;margin:0 auto;background:#fff;border:3px solid var(--navy);border-radius:18px;padding:28px;text-align:center}
+#poster .h{font:800 40px "Red Hat Display",sans-serif;color:var(--blue);line-height:1}
+#poster .n{font:800 22px "Red Hat Display",sans-serif;margin:8px 0 16px}
+#qr{display:grid;place-items:center;margin-bottom:16px}
+#poster ol{text-align:left;margin:0 0 12px;padding-left:22px}
+#poster .u{font-size:13px;color:var(--mut);overflow-wrap:anywhere}
+.toast{position:fixed;right:18px;bottom:18px;background:var(--navy);color:#fff;border-left:5px solid var(--yel);padding:12px 16px;border-radius:10px;box-shadow:0 10px 30px #0005;max-width:340px;z-index:9;transform:translateY(20px);opacity:0;transition:.3s;pointer-events:none}
+.toast.show{transform:none;opacity:1}
+.banner{background:var(--yel);color:var(--navy);border-radius:10px;padding:10px 14px;margin-bottom:12px;font-size:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+@media print{body *{visibility:hidden}#poster,#poster *{visibility:visible}#poster{position:fixed;inset:0;margin:auto;border:3px solid #000;max-width:none;width:180mm;height:fit-content}}
+</style></head><body>
+
+<div id=authView class="auth hidden">
+  <a class=logo href="/" style="color:var(--navy)">Print<b style="color:var(--blue)">QR</b></a>
+  <div class=card>
+    <div class=switch><button class="btn ghost" data-mode=register aria-pressed=true>New shop</button><button class="btn ghost" data-mode=login aria-pressed=false>Log in</button></div>
+    <form id=regForm style="display:grid;gap:14px">
+      <h2>Set up your shop</h2>
+      <div class=grid2>
+        <label>Shop name<input name=name required maxlength=80 placeholder="Sri Balaji Xerox"></label>
+        <label>Owner name<input name=owner_name required maxlength=80 placeholder="Ravi Kumar"></label>
+        <label>Mobile number<input name=phone required inputmode=tel maxlength=15 placeholder="98765 43210"></label>
+        <label>Area / City<input name=area maxlength=120 placeholder="Gandhi Nagar, Hyderabad"></label>
+        <label>Password<input name=password type=password required minlength=6 autocomplete=new-password></label>
+      </div>
+      <h3>Your prices</h3><p class=mut style="margin:0">Customers see the cost from these prices before they send. You can change them any time.</p>
+      <div id=regPrices></div>
+      <p class=err id=regErr role=alert></p>
+      <button class="btn wide">Create shop and get my QR</button>
+    </form>
+    <form id=loginForm class=hidden style="display:grid;gap:14px">
+      <h2>Log in</h2>
+      <label>Mobile number<input name=phone required inputmode=tel></label>
+      <label>Password<input name=password type=password required autocomplete=current-password></label>
+      <p class=err id=loginErr role=alert></p>
+      <button class="btn wide">Log in</button>
+    </form>
+  </div>
+</div>
+
+<div id=appView class=hidden>
+  <header class=top><div class=in>
+    <a class=logo href="/owner">Print<b>QR</b></a>
+    <span class=shop id=shopTitle></span>
+    <span id=conn class=conn><i></i><span>Connecting…</span></span>
+    <label class=sw><input type=checkbox id=accepting> Accepting prints</label>
+    <button class="btn ghost" id=logout>Log out</button>
+  </div></header>
+  <div class=layout>
+    <nav class=tabs role=tablist>
+      <button class=tab role=tab data-tab=jobs aria-selected=true>Print jobs <b id=waitCount class=hidden></b></button>
+      <button class=tab role=tab data-tab=qr aria-selected=false>QR poster</button>
+      <button class=tab role=tab data-tab=prices aria-selected=false>Prices</button>
+      <button class=tab role=tab data-tab=shop aria-selected=false>Shop details</button>
+      <button class="tab hidden" role=tab data-tab=printer aria-selected=false id=printerTab>Printers</button>
+      <div class=stats><small>Today's earnings</small><strong id=earn>₹0</strong><small id=earnSub>0 jobs</small></div>
+    </nav>
+    <main>
+      <section data-panel=jobs>
+        <div id=notifBanner class="banner hidden">Turn on notifications so you never miss a print job. <button class=btn id=notifBtn>Turn on</button></div>
+        <div id=webBanner class="banner hidden">You're using the browser version. Approve a job, then press "Open PDF" to print it. The Windows app prints automatically.</div>
+        <div id=waiting></div><div id=recent></div>
+      </section>
+      <section data-panel=qr class=hidden>
+        <div class=card>
+          <p class=mut style="margin-top:0">Print this poster and stick it at your counter. Every scan opens your shop's upload page.</p>
+          <div id=poster><div class=h>Scan to print</div><div class=n id=posterName></div><div id=qr></div>
+            <ol><li>Scan this QR with your phone camera</li><li>Enter your name and upload your file</li><li>See the price, send it, and collect at the counter</li></ol>
+            <div class=u id=posterUrl></div></div>
+          <div class=act style="justify-content:center;margin-top:16px"><button class=btn id=printPoster>Print poster</button><button class="btn ghost" id=dlPoster>Download as image</button><button class="btn ghost" id=copyLink>Copy link</button></div>
+        </div>
+      </section>
+      <section data-panel=prices class=hidden><form id=priceForm class=card>
+        <h2>Prices</h2><p class=mut>Changes apply to new jobs right away.</p><div id=priceRows></div>
+        <p class=err id=priceErr role=status></p><button class=btn>Save prices</button></form></section>
+      <section data-panel=shop class=hidden><form id=shopForm class=card style="display:grid;gap:14px">
+        <h2>Shop details</h2>
+        <div class=grid2><label>Shop name<input name=name required maxlength=80></label><label>Owner name<input name=owner_name required maxlength=80></label>
+        <label>Area / City<input name=area maxlength=120></label><label>Mobile number<input name=phone disabled></label></div>
+        <p class=err id=shopErr role=status></p><button class=btn style="justify-self:start">Save</button></form></section>
+      <section data-panel=printer class=hidden><form id=printerForm class=card style="display:grid;gap:14px">
+        <h2>Printers</h2><p class=mut style="margin:0">Choose which printer to use. Many shops have one B&amp;W and one colour printer.</p>
+        <label>Black &amp; white jobs<select name=bwPrinter id=bwPrinter></select></label>
+        <label>Colour jobs<select name=colorPrinter id=colorPrinter></select></label>
+        <label style="display:flex;gap:8px;align-items:center;font-weight:500"><input type=checkbox name=autoPrint id=autoPrint style="width:22px;min-height:22px"> Print automatically when I approve (recommended)</label>
+        <p class=err id=printerErr role=status></p>
+        <div class=act><button class=btn>Save</button><button type=button class="btn ghost" id=testPrint>Print test page</button></div></form></section>
+    </main>
+  </div>
+</div>
+<div id=toast class=toast role=status aria-live=polite></div>
+
+<script type=module>
+  import * as pdfjsLib from '/static/vendor/pdf.min.mjs';
+  pdfjsLib.GlobalWorkerOptions.workerSrc = '/static/vendor/pdf.worker.min.mjs';
+  window.pdfjsLib = pdfjsLib;
+  window.dispatchEvent(new Event('pdfjs-ready'));
+</script>
+<script src="/shared/pricing.js"></script>
+<script src="/static/owner.js"></script>
+</body></html>

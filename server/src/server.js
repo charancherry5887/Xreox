@@ -1,0 +1,381 @@
+// PrintQR server: shops, uploads, jobs, real-time events, and the web pages.
+// Run: node src/server.js   (Node 22.5 or newer)
+const http = require('node:http');
+const fs = require('node:fs');
+const fsp = require('node:fs/promises');
+const path = require('node:path');
+const config = require('./config');
+const { q, shopRow, publicShop, jobRow, jobPublic } = require('./db');
+const auth = require('./auth');
+const files = require('./files');
+const events = require('./events');
+const { parseMultipart, readJson } = require('./multipart');
+const Pricing = require('../shared/pricing');
+const QRCode = require('../vendor/qrcode');
+const QRLevel = require('../vendor/qrcode/QRErrorCorrectLevel');
+
+function qrSvg(text) {
+  const qr = new QRCode(-1, QRLevel.M);
+  qr.addData(text);
+  qr.make();
+  const n = qr.getModuleCount(), m = 4; // 4-module quiet zone
+  let d = '';
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) d += `M${c + m} ${r + m}h1v1h-1z`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n + m * 2} ${n + m * 2}" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/><path d="${d}" fill="#0b1433"/></svg>`;
+}
+
+const PUBLIC_DIR = path.join(__dirname, '..', 'public');
+const SHARED_DIR = path.join(__dirname, '..', 'shared');
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.mjs': 'text/javascript; charset=utf-8', '.ico': 'image/x-icon', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
+
+// ---------- helpers ----------
+class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+const fail = (status, msg) => { throw new HttpError(status, msg); };
+
+function send(res, status, body, headers = {}) {
+  const isJson = typeof body !== 'string' && !Buffer.isBuffer(body);
+  res.writeHead(status, { 'Content-Type': isJson ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8', ...headers });
+  res.end(isJson ? JSON.stringify(body) : body);
+}
+const ok = (res, body) => send(res, 200, body);
+
+function clientIp(req) {
+  if (process.env.TRUST_PROXY === '1' && req.headers['x-forwarded-for']) return req.headers['x-forwarded-for'].split(',')[0].trim();
+  return req.socket.remoteAddress || 'unknown';
+}
+
+// Simple in-memory rate limiter: max `n` hits per `windowMs` per key
+const hits = new Map();
+function limit(key, n, windowMs) {
+  const now = Date.now();
+  const arr = (hits.get(key) || []).filter((t) => now - t < windowMs);
+  if (arr.length >= n) fail(429, 'Too many requests. Please wait a few minutes and try again.');
+  arr.push(now);
+  hits.set(key, arr);
+}
+setInterval(() => { const now = Date.now(); for (const [k, a] of hits) if (!a.some((t) => now - t < 3600e3)) hits.delete(k); }, 600e3).unref();
+
+function requireShop(req, url) {
+  const h = req.headers.authorization || '';
+  const token = h.startsWith('Bearer ') ? h.slice(7) : url.searchParams.get('token');
+  const sid = auth.verifyToken(token);
+  if (!sid) fail(401, 'Please log in again');
+  const shop = shopRow(q.shopById.get(sid));
+  if (!shop) fail(401, 'Shop not found');
+  return shop;
+}
+
+const str = (v, max = 100) => String(v == null ? '' : v).trim().slice(0, max);
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
+
+function cleanPrices(input) {
+  const out = { ...Pricing.DEFAULT_PRICES };
+  for (const k of Object.keys(out)) {
+    if (input && input[k] !== undefined) {
+      const n = Number(input[k]);
+      if (!Number.isFinite(n) || n < 0 || n > 100000) fail(400, `Invalid price for ${k}`);
+      out[k] = Math.round(n * 100) / 100;
+    }
+  }
+  return out;
+}
+
+function notifyJob(job) {
+  const pub = jobPublic(job);
+  events.publish('shop:' + job.shop_id, 'job', pub);
+  events.publish('job:' + job.id, 'job', pub);
+}
+
+const STATUS_FLOW = {
+  approve: ['waiting', 'failed'],
+  reject: ['waiting', 'approved', 'failed'],
+  printing: ['approved', 'failed'],
+  done: ['approved', 'printing', 'failed'],
+  failed: ['approved', 'printing'],
+};
+
+// ---------- API routes ----------
+const routes = [];
+const route = (method, pattern, handler) => {
+  const keys = [];
+  const re = new RegExp('^' + pattern.replace(/:(\w+)/g, (_, k) => { keys.push(k); return '([^/]+)'; }) + '$');
+  routes.push({ method, re, keys, handler });
+};
+
+route('POST', '/api/shops/register', async (req, res) => {
+  limit('reg:' + clientIp(req), 5, 3600e3);
+  const b = await readJson(req);
+  const name = str(b.name, 80), owner = str(b.owner_name, 80), phone = str(b.phone, 20).replace(/[^\d+]/g, ''), area = str(b.area, 120);
+  if (!name || !owner) fail(400, 'Shop name and owner name are required');
+  if (phone.replace(/\D/g, '').length < 10) fail(400, 'Enter a valid mobile number');
+  if (String(b.password || '').length < 6) fail(400, 'Password must be at least 6 characters');
+  if (q.shopByPhone.get(phone)) fail(409, 'A shop with this mobile number already exists. Please log in.');
+  let id; do { id = auth.shopCode(); } while (q.shopById.get(id));
+  q.insertShop.run(id, name, owner, phone, area, auth.hashPassword(b.password), JSON.stringify(cleanPrices(b.prices)), Date.now());
+  const shop = shopRow(q.shopById.get(id));
+  ok(res, { token: auth.signToken(id), shop: { ...publicShop(shop), phone }, qr_url: `${config.publicUrl}/s/${id}` });
+});
+
+route('POST', '/api/shops/login', async (req, res) => {
+  limit('login:' + clientIp(req), 10, 900e3);
+  const b = await readJson(req);
+  const phone = str(b.phone, 20).replace(/[^\d+]/g, '');
+  const shop = shopRow(q.shopByPhone.get(phone));
+  if (!shop || !auth.checkPassword(b.password || '', shop.pass_hash)) fail(401, 'Wrong mobile number or password');
+  ok(res, { token: auth.signToken(shop.id), shop: { ...publicShop(shop), phone }, qr_url: `${config.publicUrl}/s/${shop.id}` });
+});
+
+route('GET', '/api/me', async (req, res, p, url) => {
+  const shop = requireShop(req, url);
+  ok(res, { shop: { ...publicShop(shop), phone: shop.phone }, qr_url: `${config.publicUrl}/s/${shop.id}` });
+});
+
+route('PUT', '/api/me', async (req, res, p, url) => {
+  const shop = requireShop(req, url);
+  const b = await readJson(req);
+  const name = b.name !== undefined ? str(b.name, 80) : shop.name;
+  const owner = b.owner_name !== undefined ? str(b.owner_name, 80) : shop.owner_name;
+  const area = b.area !== undefined ? str(b.area, 120) : shop.area;
+  if (!name || !owner) fail(400, 'Shop name and owner name are required');
+  const prices = b.prices ? cleanPrices({ ...shop.prices, ...b.prices }) : shop.prices;
+  const accepting = b.accepting !== undefined ? (b.accepting ? 1 : 0) : (shop.accepting ? 1 : 0);
+  q.updateShop.run(name, owner, area, JSON.stringify(prices), accepting, shop.id);
+  const updated = shopRow(q.shopById.get(shop.id));
+  events.publish('shop:' + shop.id, 'shop', publicShop(updated));
+  ok(res, { shop: { ...publicShop(updated), phone: updated.phone } });
+});
+
+// ----- customer side -----
+route('GET', '/api/shops/:code', async (req, res, p) => {
+  const shop = shopRow(q.shopById.get(p.code.toUpperCase()));
+  if (!shop) fail(404, 'Shop not found. Please scan the QR again.');
+  ok(res, { shop: publicShop(shop), online: events.listeners('shop:' + shop.id) > 0 });
+});
+
+// QR code image for the shop's upload link (SVG, sharp at any print size)
+route('GET', '/api/shops/:code/qr.svg', async (req, res, p) => {
+  const shop = shopRow(q.shopById.get(p.code.toUpperCase()));
+  if (!shop) fail(404, 'Shop not found');
+  res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=86400' });
+  res.end(qrSvg(`${config.publicUrl}/s/${shop.id}`));
+});
+
+route('POST', '/api/shops/:code/uploads', async (req, res, p) => {
+  const shop = shopRow(q.shopById.get(p.code.toUpperCase()));
+  if (!shop) fail(404, 'Shop not found');
+  if (!shop.accepting) fail(403, 'This shop is not accepting prints right now');
+  limit('up:' + clientIp(req), 40, 600e3);
+  const { files: list } = await parseMultipart(req, config.maxFileMB * 1024 * 1024 + 64 * 1024);
+  if (!list.length) fail(400, 'No file received');
+  const results = [];
+  for (const f of list.slice(0, config.maxFilesPerJob)) {
+    try {
+      const { kind, pages, pdf } = await files.normalise(f.data, f.filename);
+      const id = auth.randomId();
+      const fp = files.filePath('up_' + id + '.pdf');
+      await fsp.writeFile(fp, pdf);
+      q.insertUpload.run(id, shop.id, f.filename.slice(0, 200), kind, pages, fp, Date.now());
+      results.push({ id, name: f.filename, kind, pages });
+    } catch (e) {
+      if (!e.status) console.error('upload error', e);
+      results.push({ name: f.filename, error: e.status ? e.message : 'Could not read this file' });
+    }
+  }
+  ok(res, { files: results });
+});
+
+route('POST', '/api/shops/:code/jobs', async (req, res, p) => {
+  const shop = shopRow(q.shopById.get(p.code.toUpperCase()));
+  if (!shop) fail(404, 'Shop not found');
+  if (!shop.accepting) fail(403, 'This shop is not accepting prints right now');
+  limit('job:' + clientIp(req), 15, 600e3);
+  if (q.countRecentJobsByShop.get(shop.id).n >= 100) fail(429, 'The shop is very busy. Please try again shortly.');
+  const b = await readJson(req);
+  const name = str(b.name, 60);
+  if (!name) fail(400, 'Please enter your name');
+  const ids = Array.isArray(b.upload_ids) ? b.upload_ids.slice(0, config.maxFilesPerJob) : [];
+  if (!ids.length) fail(400, 'Please upload a file');
+  const ups = ids.map((id) => q.uploadById.get(String(id), shop.id));
+  if (ups.some((u) => !u || u.used || !fs.existsSync(u.path))) fail(400, 'Upload expired. Please upload the file again.');
+
+  const options = {
+    range: ups.length === 1 ? str(b.range, 100) : '',
+    copies: Math.max(1, Math.min(500, Math.floor(+b.copies || 1))),
+    color: !!b.color,
+    duplex: !!b.duplex,
+  };
+  // The server always recalculates the price itself
+  const quote = Pricing.quote(shop.prices, { ...options, totalPages: ups.reduce((s, u) => s + u.pages, 0) });
+  if (quote.error) fail(400, quote.error);
+
+  const id = auth.randomId(9);
+  const pdf = await files.buildPrintPdf(ups.map((u) => u.path), quote.pageList);
+  const pdfPath = files.filePath('job_' + id + '.pdf');
+  await fsp.writeFile(pdfPath, pdf);
+  for (const u of ups) { q.markUploadUsed.run(u.id); files.removeFile(u.path); q.deleteUpload.run(u.id); }
+
+  const day = today();
+  const token = q.nextToken.get(shop.id, day).t;
+  const key = auth.randomId(16);
+  const now = Date.now();
+  const { pageList, ...quoteSaved } = quote;
+  q.insertJob.run(id, shop.id, token, day, name,
+    JSON.stringify(ups.map((u) => ({ name: u.orig_name, pages: u.pages, kind: u.kind }))),
+    JSON.stringify(options), JSON.stringify(quoteSaved), quote.price, 'waiting', key, pdfPath, now, now);
+  const job = jobRow(q.jobById.get(id));
+  events.publish('shop:' + shop.id, 'new_job', jobPublic(job));
+  ok(res, { job: jobPublic(job), key });
+});
+
+function customerJob(p, url) {
+  const job = jobRow(q.jobById.get(p.id));
+  if (!job || job.access_key !== url.searchParams.get('key')) fail(404, 'Job not found');
+  return job;
+}
+route('GET', '/api/jobs/:id', async (req, res, p, url) => {
+  const job = customerJob(p, url);
+  const shop = shopRow(q.shopById.get(job.shop_id));
+  ok(res, { job: jobPublic(job), shop: publicShop(shop) });
+});
+route('GET', '/api/jobs/:id/events', async (req, res, p, url) => {
+  customerJob(p, url);
+  events.subscribe('job:' + p.id, res);
+});
+route('POST', '/api/jobs/:id/cancel', async (req, res, p, url) => {
+  const job = customerJob(p, url);
+  if (job.status !== 'waiting') fail(409, 'The shop has already handled this job');
+  q.setStatus.run('cancelled', 'Cancelled by customer', Date.now(), job.id);
+  const j = jobRow(q.jobById.get(job.id));
+  notifyJob(j);
+  ok(res, { job: jobPublic(j) });
+});
+
+// ----- owner side -----
+route('GET', '/api/owner/events', async (req, res, p, url) => {
+  const shop = requireShop(req, url);
+  events.subscribe('shop:' + shop.id, res);
+});
+
+route('GET', '/api/owner/jobs', async (req, res, p, url) => {
+  const shop = requireShop(req, url);
+  const since = Date.now() - 3 * 864e5;
+  const jobs = q.jobsForShop.all(shop.id, since).map(jobRow);
+  const day = today();
+  const doneToday = jobs.filter((j) => j.day === day && j.status === 'done');
+  ok(res, {
+    jobs: jobs.map((j) => ({ ...jobPublic(j), has_file: !!j.pdf_path })),
+    today: { jobs: doneToday.length, earnings: Math.round(doneToday.reduce((s, j) => s + j.price, 0) * 100) / 100,
+      pages: doneToday.reduce((s, j) => s + j.quote.pages * j.quote.copies, 0) },
+  });
+});
+
+function ownerJob(req, url, p) {
+  const shop = requireShop(req, url);
+  const job = jobRow(q.jobById.get(p.id));
+  if (!job || job.shop_id !== shop.id) fail(404, 'Job not found');
+  return job;
+}
+
+route('GET', '/api/owner/jobs/:id/file', async (req, res, p, url) => {
+  const job = ownerJob(req, url, p);
+  if (!job.pdf_path || !fs.existsSync(job.pdf_path)) fail(410, 'The file has already been deleted');
+  const stat = await fsp.stat(job.pdf_path);
+  res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Length': stat.size,
+    'Content-Disposition': `inline; filename="token-${job.token}.pdf"`, 'Cache-Control': 'no-store' });
+  fs.createReadStream(job.pdf_path).pipe(res);
+});
+
+function transition(action) {
+  return async (req, res, p, url) => {
+    const job = ownerJob(req, url, p);
+    const b = await readJson(req);
+    if (!STATUS_FLOW[action].includes(job.status)) fail(409, `Cannot ${action} a job that is ${job.status}`);
+    if (action === 'approve' && b.price !== undefined) {
+      const price = Number(b.price);
+      if (!Number.isFinite(price) || price < 0 || price > 1e6) fail(400, 'Invalid price');
+      q.setPrice.run(Math.round(price * 100) / 100, Date.now(), job.id);
+    }
+    if ((action === 'approve' || action === 'printing') && !job.pdf_path) fail(410, 'The file has already been deleted');
+    const status = { approve: 'approved', reject: 'rejected', printing: 'printing', done: 'done', failed: 'failed' }[action];
+    q.setStatus.run(status, str(b.note, 200), Date.now(), job.id);
+    const updated = jobRow(q.jobById.get(job.id));
+    notifyJob(updated);
+    ok(res, { job: jobPublic(updated) });
+  };
+}
+for (const a of Object.keys(STATUS_FLOW)) route('POST', `/api/owner/jobs/:id/${a}`, transition(a));
+
+route('GET', '/api/health', async (req, res) => ok(res, { ok: true }));
+
+// ---------- static pages ----------
+async function serveFile(res, file) {
+  try {
+    const data = await fsp.readFile(file);
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    res.end(data);
+  } catch { send(res, 404, 'Not found'); }
+}
+function staticRoute(pathname) {
+  if (pathname === '/') return path.join(PUBLIC_DIR, 'index.html');
+  if (pathname === '/owner' || pathname === '/owner/') return path.join(PUBLIC_DIR, 'owner.html');
+  if (/^\/s\/[A-Za-z0-9]+\/?$/.test(pathname)) return path.join(PUBLIC_DIR, 'customer.html');
+  if (/^\/t\/[A-Za-z0-9_-]+\/?$/.test(pathname)) return path.join(PUBLIC_DIR, 'customer.html');
+  if (pathname === '/shared/pricing.js') return path.join(SHARED_DIR, 'pricing.js');
+  if (pathname.startsWith('/static/')) {
+    const f = path.normalize(path.join(PUBLIC_DIR, pathname.slice(8)));
+    if (f.startsWith(PUBLIC_DIR + path.sep)) return f;
+  }
+  return null;
+}
+
+// ---------- server ----------
+const server = http.createServer(async (req, res) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  const url = new URL(req.url, 'http://x');
+  try {
+    if (url.pathname.startsWith('/api/')) {
+      for (const r of routes) {
+        if (r.method !== req.method) continue;
+        const m = url.pathname.match(r.re);
+        if (!m) continue;
+        const params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])]));
+        return await r.handler(req, res, params, url);
+      }
+      fail(404, 'Not found');
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') fail(405, 'Method not allowed');
+    const file = staticRoute(url.pathname);
+    if (!file) fail(404, 'Not found');
+    return await serveFile(res, file);
+  } catch (e) {
+    if (!e.status) console.error(e);
+    if (!res.headersSent) send(res, e.status || 500, { error: e.status ? e.message : 'Something went wrong. Please try again.' });
+    else res.end();
+  }
+});
+
+// ---------- cleanup: delete files that are no longer needed ----------
+async function cleanup() {
+  const now = Date.now();
+  for (const u of q.staleUploads.all(now - config.keepUnusedUploadMinutes * 60e3)) {
+    await files.removeFile(u.path);
+    q.deleteUpload.run(u.id);
+  }
+  for (const r of q.finishedWithFiles.all(now - config.keepFinishedMinutes * 60e3, now - config.keepAnyHours * 3600e3)) {
+    await files.removeFile(r.pdf_path);
+    q.clearPdf.run(r.id);
+  }
+}
+setInterval(() => cleanup().catch((e) => console.error('cleanup', e)), 5 * 60e3).unref();
+
+if (require.main === module) {
+  cleanup().catch(() => {});
+  server.listen(config.port, () => {
+    console.log(`PrintQR server running on port ${config.port}`);
+    console.log(`  Owner dashboard: ${config.publicUrl}/owner`);
+  });
+}
+module.exports = { server, cleanup };
