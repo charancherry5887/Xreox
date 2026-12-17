@@ -55,4 +55,4 @@ async function readJson(req, limitBytes = 64 * 1024) {
   catch { throw Object.assign(new Error('Invalid JSON'), { status: 400 }); }
 }
 
-module.exports = { parseMultipart, readJson };
+module.exports = { parseMultipart, readJson, readBody };

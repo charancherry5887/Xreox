@@ -49,6 +49,8 @@ function createWindow() {
   // Links: same server opens inside the app (e.g. PDF preview), others in the normal browser
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith(serverUrl() + '/')) return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, width: 900, height: 1000 } };
+    // Razorpay checkout may open bank / card verification pages in a popup
+    if (/^https:\/\/([a-z0-9-]+\.)*razorpay\.com\//.test(url)) return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, width: 600, height: 800 } };
     shell.openExternal(url);
     return { action: 'deny' };
   });

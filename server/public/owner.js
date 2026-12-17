@@ -15,6 +15,7 @@
   const STATUS = { waiting: 'Waiting', approved: 'Approved', printing: 'Printing', done: 'Printed', rejected: 'Rejected', cancelled: 'Cancelled by customer', failed: 'Print failed' };
 
   let token = store.get('ownerToken');
+  let billingInfo = null;
   let shop = null, qrUrl = '', jobs = [], today = { earnings: 0, jobs: 0, pages: 0 }, es = null;
   const seen = new Set();
 
@@ -59,9 +60,9 @@
 
   // ================= Main app =================
   async function start(me, tab = 'jobs') {
-    shop = me.shop; qrUrl = me.qr_url;
+    shop = me.shop; qrUrl = me.qr_url; billingInfo = me.billing || null;
     $('#authView').classList.add('hidden'); $('#appView').classList.remove('hidden');
-    renderShop();
+    renderShop(); renderBilling();
     if (desktop) { $('#printerTab').classList.remove('hidden'); loadPrinters(); }
     else $('#webBanner').classList.remove('hidden');
     if ('Notification' in window && Notification.permission === 'default' && !desktop) $('#notifBanner').classList.remove('hidden');
@@ -94,6 +95,7 @@
     es.onerror = () => { conn.classList.remove('on'); conn.lastChild.textContent = 'Reconnecting…'; };
     es.addEventListener('new_job', (e) => { const j = JSON.parse(e.data); upsert(j); newJobAlert(j); });
     es.addEventListener('job', (e) => { upsert(JSON.parse(e.data)); });
+    es.addEventListener('billing', (e) => { billingInfo = JSON.parse(e.data); renderBilling(); });
     es.addEventListener('shop', (e) => { shop = { ...shop, ...JSON.parse(e.data) }; renderShop(); });
   }
   async function loadJobs() {
@@ -283,6 +285,104 @@
     g.textAlign = 'center'; g.fillStyle = '#5a6386'; g.font = '400 32px "Red Hat Text", sans-serif'; g.fillText(qrUrl, W / 2, 1630);
     const a = document.createElement('a'); a.href = c.toDataURL('image/png'); a.download = 'qr-poster.png'; a.click();
   };
+
+  // ================= Subscription =================
+  const fmtDate = (ts) => ts ? new Date(ts).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+  const STATE_LABEL = { trial: 'Free trial', active: 'Active', grace: 'Plan ended', expired: 'Expired', disabled: 'Paused by support' };
+  let payPeriod = 'month';
+
+  function renderBilling() {
+    const b = billingInfo; if (!b) return;
+    const days = b.days_left, plural = (n) => `${n} day${n === 1 ? '' : 's'}`;
+    // Sidebar line
+    $('#planLine').textContent = b.state === 'trial' ? `Free trial · ${plural(days)} left` : b.state === 'active' ? `Plan active · ${plural(days)} left` : STATE_LABEL[b.state];
+    $('#planDot').classList.toggle('hidden', !b.remind && b.can_receive_jobs);
+    // Banner on every tab
+    const banner = $('#subBanner');
+    let msg = '', bad = false;
+    const graceLeft = Math.max(0, Math.ceil((b.grace_ends - Date.now()) / 864e5));
+    if (b.state === 'disabled') { msg = 'Your account is paused. Customers cannot send prints. Please contact support.'; bad = true; }
+    else if (b.state === 'expired') { msg = 'Your plan has ended. Customers cannot send prints until you renew.'; bad = true; }
+    else if (b.state === 'grace') { msg = `Your plan has ended. Customers can still send prints for ${plural(graceLeft)}. Renew now to avoid interruption.`; bad = true; }
+    else if (b.remind && b.state === 'trial') msg = `Your free trial ends in ${plural(days)}. Choose a plan to keep receiving prints.`;
+    else if (b.remind) msg = `Your plan ends in ${plural(days)} (${fmtDate(b.until)}). Renew now so customers aren't stopped.`;
+    banner.classList.toggle('hidden', !msg);
+    banner.classList.toggle('bad', bad);
+    banner.innerHTML = msg ? `<span>${esc(msg)}</span>${b.state !== 'disabled' ? '<button class=btn data-goplan>Renew now</button>' : ''}` : '';
+
+    // Status card
+    $('#subStatus').innerHTML = `<div><span class=mut>Your plan</span><div class=big>${STATE_LABEL[b.state]}</div>
+      <div class=mut>${b.state === 'trial' ? 'Trial ends' : b.state === 'active' ? 'Paid until' : 'Ended on'} ${fmtDate(b.until)}${b.state === 'grace' ? ` · customers blocked after ${fmtDate(b.grace_ends)}` : ''}</div></div>
+      ${['trial', 'active'].includes(b.state) ? `<div class=days>${days}<div class=mut style="font-size:14px">days left</div></div>` : ''}`;
+
+    // Plans
+    const save = Math.max(0, Math.round(b.prices.month * 12 - b.prices.year));
+    const planCard = (period, label, amt, sub, extra) => `<div class="plan${period === 'year' ? ' best' : ''}">
+      <strong>${label}</strong>${extra}<div class=amt>₹${amt.toLocaleString('en-IN')} <small>${sub}</small></div>
+      <button class="btn${period === 'year' ? '' : ' ghost'}" data-pay=${period}>${b.online_payment ? 'Pay' : 'Pay by UPI'} ₹${amt.toLocaleString('en-IN')}</button></div>`;
+    $('#plans').innerHTML = planCard('month', 'Monthly', b.prices.month, '/ month', '<span class=mut>Unlimited print jobs, cancel any time</span>')
+      + planCard('year', 'Yearly', b.prices.year, '/ year', save ? `<span class=save>Save ₹${save.toLocaleString('en-IN')}</span>` : '<span class=mut>Pay once for the year</span>');
+    $('#manualPay').classList.add('hidden');
+
+    // History
+    $('#payHistory').innerHTML = b.payments.length ? `<div class=scroll><table class=hist><thead><tr><th>Date</th><th>Plan</th><th>Amount</th><th>Valid till</th><th>Method</th></tr></thead><tbody>${
+      b.payments.map((x) => `<tr><td>${fmtDate(x.at)}</td><td>${x.period === 'year' ? 'Yearly' : x.period === 'month' ? 'Monthly' : x.days + ' days'}</td><td>₹${x.amount.toLocaleString('en-IN')}</td><td>${fmtDate(x.until)}</td><td>${x.method === 'razorpay' ? 'Online' : 'Manual'}</td></tr>`).join('')}</tbody></table></div>`
+      : '<p class=mut style="margin:0">No payments yet.</p>';
+  }
+
+  function showManual(period) {
+    const b = billingInfo, amt = b.prices[period], box = $('#manualPay');
+    if (!b.upi_id) {
+      box.innerHTML = `<div style="grid-column:1/-1"><h3>Contact us to activate</h3><p class=mut>Online payment isn't available yet. ${b.support_phone ? 'Call or WhatsApp ' + esc(b.support_phone) + ' to renew.' : 'Please contact support to renew.'}</p></div>`;
+    } else {
+      const upi = `upi://pay?pa=${encodeURIComponent(b.upi_id)}&pn=${encodeURIComponent(b.upi_name)}&am=${amt}&cu=INR&tn=${encodeURIComponent('PrintQR ' + shop.id + ' ' + period)}`;
+      const wa = b.support_phone ? `https://wa.me/${b.support_phone.replace(/\D/g, '')}?text=${encodeURIComponent(`Hi, I paid ₹${amt} for the PrintQR ${period === 'year' ? 'yearly' : 'monthly'} plan. Shop: ${shop.name} (${shop.id}). Screenshot attached.`)}` : '';
+      box.innerHTML = `<img src="/api/upi-qr.svg?t=${encodeURIComponent(upi)}" alt="UPI QR code to pay ₹${amt}">
+        <div><h3>Scan with any UPI app to pay ₹${amt.toLocaleString('en-IN')}</h3>
+        <p class=mut>UPI ID: <b>${esc(b.upi_id)}</b> · Note: PrintQR ${esc(shop.id)}</p>
+        <p class=mut>After paying, send the payment screenshot${b.support_phone ? ' on WhatsApp to ' + esc(b.support_phone) : ' to support'}. We'll activate your plan within a few hours.</p>
+        ${wa ? `<a class=btn href="${wa}" target=_blank rel=noopener>Send screenshot on WhatsApp</a>` : ''}</div>`;
+    }
+    box.classList.remove('hidden');
+    box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  function loadRazorpay() {
+    return new Promise((resolve, reject) => {
+      if (window.Razorpay) return resolve();
+      const s = document.createElement('script');
+      s.src = 'https://checkout.razorpay.com/v1/checkout.js';
+      s.onload = resolve; s.onerror = () => reject(new Error('Could not load the payment page. Check the internet connection.'));
+      document.head.append(s);
+    });
+  }
+  async function payOnline(period, btn) {
+    $('#payErr').textContent = '';
+    btn.disabled = true;
+    try {
+      const o = await api('/api/billing/order', { method: 'POST', body: JSON.stringify({ period }) });
+      await loadRazorpay();
+      const rz = new window.Razorpay({
+        key: o.key_id, amount: Math.round(o.amount * 100), currency: 'INR', order_id: o.order_id,
+        name: o.name, description: `${o.description} · ${o.shop_name}`, prefill: o.prefill, theme: { color: '#3b4fd8' },
+        handler: async (r) => {
+          try { billingInfo = await api('/api/billing/verify', { method: 'POST', body: JSON.stringify(r) }); renderBilling(); toast('Payment successful. Thank you!'); }
+          catch (err) { $('#payErr').textContent = err.message; }
+        },
+        modal: { ondismiss: () => { btn.disabled = false; } },
+      });
+      rz.on('payment.failed', (r) => { $('#payErr').textContent = 'Payment failed: ' + ((r.error && r.error.description) || 'please try again'); });
+      rz.open();
+    } catch (err) { $('#payErr').textContent = err.message; }
+    btn.disabled = false;
+  }
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-pay],[data-goplan]'); if (!b) return;
+    if (b.dataset.goplan !== undefined) { showTab('plan'); return; }
+    payPeriod = b.dataset.pay;
+    if (billingInfo.online_payment) payOnline(payPeriod, b); else showManual(payPeriod);
+  });
+  setInterval(() => { if (token) api('/api/billing').then((b) => { billingInfo = b; renderBilling(); }).catch(() => {}); }, 30 * 60e3);
 
   // ================= boot =================
   if (token) api('/api/me').then((d) => start(d)).catch(() => showAuth());

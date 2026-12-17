@@ -48,18 +48,54 @@ CREATE TABLE IF NOT EXISTS jobs (
   updated_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS jobs_shop ON jobs(shop_id, created_at);
+CREATE TABLE IF NOT EXISTS payments (
+  id TEXT PRIMARY KEY,
+  shop_id TEXT NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+  amount REAL NOT NULL,
+  period TEXT NOT NULL,           -- 'month' | 'year' | 'days'
+  days INTEGER NOT NULL DEFAULT 0,
+  method TEXT NOT NULL,           -- 'razorpay' | 'manual'
+  ref TEXT NOT NULL DEFAULT '',   -- Razorpay payment id or admin note
+  from_ts INTEGER NOT NULL,
+  until_ts INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS payments_shop ON payments(shop_id, created_at);
+CREATE TABLE IF NOT EXISTS orders (
+  id TEXT PRIMARY KEY,            -- Razorpay order id
+  shop_id TEXT NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+  period TEXT NOT NULL,
+  amount REAL NOT NULL,
+  status TEXT NOT NULL DEFAULT 'created',
+  created_at INTEGER NOT NULL
+);
 `);
+
+// ----- Migrations for databases created before subscriptions existed -----
+const shopCols = db.prepare(`PRAGMA table_info(shops)`).all().map((c) => c.name);
+const addCol = (name, def) => { if (!shopCols.includes(name)) db.exec(`ALTER TABLE shops ADD COLUMN ${name} ${def}`); };
+addCol('trial_ends', 'INTEGER');
+addCol('paid_until', 'INTEGER');
+addCol('custom_monthly', 'REAL');
+addCol('custom_yearly', 'REAL');
+addCol('disabled', 'INTEGER NOT NULL DEFAULT 0');
+addCol('admin_note', "TEXT NOT NULL DEFAULT ''");
+// Existing shops get a fresh trial from today
+db.prepare(`UPDATE shops SET trial_ends = ? WHERE trial_ends IS NULL`).run(Date.now() + config.billing.trialDays * 864e5);
 
 const J = (s) => (s ? JSON.parse(s) : null);
 
 function shopRow(r) {
   if (!r) return null;
   return { id: r.id, name: r.name, owner_name: r.owner_name, phone: r.phone, area: r.area,
-    prices: J(r.prices), accepting: !!r.accepting, created_at: r.created_at, pass_hash: r.pass_hash };
+    prices: J(r.prices), accepting: !!r.accepting, created_at: r.created_at, pass_hash: r.pass_hash,
+    trial_ends: r.trial_ends, paid_until: r.paid_until, custom_monthly: r.custom_monthly, custom_yearly: r.custom_yearly,
+    disabled: !!r.disabled, admin_note: r.admin_note };
 }
+// Safe for customers: no login, billing or admin details
 function publicShop(s) {
   if (!s) return null;
-  const { pass_hash, phone, ...rest } = s;
+  const { pass_hash, phone, trial_ends, paid_until, custom_monthly, custom_yearly, disabled, admin_note, ...rest } = s;
   return rest;
 }
 function jobRow(r) {
@@ -76,7 +112,18 @@ function jobPublic(j) {
 }
 
 const q = {
-  insertShop: db.prepare(`INSERT INTO shops (id,name,owner_name,phone,area,pass_hash,prices,accepting,created_at) VALUES (?,?,?,?,?,?,?,1,?)`),
+  insertShop: db.prepare(`INSERT INTO shops (id,name,owner_name,phone,area,pass_hash,prices,accepting,created_at,trial_ends) VALUES (?,?,?,?,?,?,?,1,?,?)`),
+  allShops: db.prepare(`SELECT * FROM shops ORDER BY created_at DESC`),
+  setPaidUntil: db.prepare(`UPDATE shops SET paid_until = ? WHERE id = ?`),
+  adminUpdateShop: db.prepare(`UPDATE shops SET custom_monthly = ?, custom_yearly = ?, disabled = ?, admin_note = ?, trial_ends = ? WHERE id = ?`),
+  insertPayment: db.prepare(`INSERT INTO payments (id,shop_id,amount,period,days,method,ref,from_ts,until_ts,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)`),
+  paymentsForShop: db.prepare(`SELECT * FROM payments WHERE shop_id = ? ORDER BY created_at DESC LIMIT 50`),
+  paymentByRef: db.prepare(`SELECT * FROM payments WHERE ref = ? AND method = 'razorpay'`),
+  allPayments: db.prepare(`SELECT p.*, s.name AS shop_name FROM payments p JOIN shops s ON s.id = p.shop_id ORDER BY p.created_at DESC LIMIT 200`),
+  insertOrder: db.prepare(`INSERT INTO orders (id,shop_id,period,amount,status,created_at) VALUES (?,?,?,?,'created',?)`),
+  orderById: db.prepare(`SELECT * FROM orders WHERE id = ?`),
+  markOrderPaid: db.prepare(`UPDATE orders SET status = 'paid' WHERE id = ? AND status != 'paid'`),
+  shopActivity: db.prepare(`SELECT shop_id, COUNT(*) AS jobs, MAX(created_at) AS last_job FROM jobs WHERE created_at > ? GROUP BY shop_id`),
   shopById: db.prepare(`SELECT * FROM shops WHERE id = ?`),
   shopByPhone: db.prepare(`SELECT * FROM shops WHERE phone = ?`),
   updateShop: db.prepare(`UPDATE shops SET name=?, owner_name=?, area=?, prices=?, accepting=? WHERE id=?`),

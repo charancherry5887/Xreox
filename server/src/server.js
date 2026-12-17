@@ -9,7 +9,8 @@ const { q, shopRow, publicShop, jobRow, jobPublic } = require('./db');
 const auth = require('./auth');
 const files = require('./files');
 const events = require('./events');
-const { parseMultipart, readJson } = require('./multipart');
+const { parseMultipart, readJson, readBody } = require('./multipart');
+const billing = require('./billing');
 const Pricing = require('../shared/pricing');
 const QRCode = require('../vendor/qrcode');
 const QRLevel = require('../vendor/qrcode/QRErrorCorrectLevel');
@@ -87,6 +88,14 @@ function notifyJob(job) {
   events.publish('job:' + job.id, 'job', pub);
 }
 
+// A shop takes customer jobs only when switched on AND its trial/plan is valid
+const canAccept = (shop) => shop.accepting && billing.status(shop).can_receive_jobs;
+
+function requireAdmin(req) {
+  const h = req.headers.authorization || '';
+  if (!config.adminPassword || auth.verifyToken(h.startsWith('Bearer ') ? h.slice(7) : '') !== '__admin__') fail(401, 'Admin login required');
+}
+
 const STATUS_FLOW = {
   approve: ['waiting', 'failed'],
   reject: ['waiting', 'approved', 'failed'],
@@ -112,9 +121,9 @@ route('POST', '/api/shops/register', async (req, res) => {
   if (String(b.password || '').length < 6) fail(400, 'Password must be at least 6 characters');
   if (q.shopByPhone.get(phone)) fail(409, 'A shop with this mobile number already exists. Please log in.');
   let id; do { id = auth.shopCode(); } while (q.shopById.get(id));
-  q.insertShop.run(id, name, owner, phone, area, auth.hashPassword(b.password), JSON.stringify(cleanPrices(b.prices)), Date.now());
+  q.insertShop.run(id, name, owner, phone, area, auth.hashPassword(b.password), JSON.stringify(cleanPrices(b.prices)), Date.now(), Date.now() + config.billing.trialDays * 864e5);
   const shop = shopRow(q.shopById.get(id));
-  ok(res, { token: auth.signToken(id), shop: { ...publicShop(shop), phone }, qr_url: `${config.publicUrl}/s/${id}` });
+  ok(res, { token: auth.signToken(id), shop: { ...publicShop(shop), phone }, qr_url: `${config.publicUrl}/s/${id}`, billing: billing.summary(shop) });
 });
 
 route('POST', '/api/shops/login', async (req, res) => {
@@ -123,12 +132,12 @@ route('POST', '/api/shops/login', async (req, res) => {
   const phone = str(b.phone, 20).replace(/[^\d+]/g, '');
   const shop = shopRow(q.shopByPhone.get(phone));
   if (!shop || !auth.checkPassword(b.password || '', shop.pass_hash)) fail(401, 'Wrong mobile number or password');
-  ok(res, { token: auth.signToken(shop.id), shop: { ...publicShop(shop), phone }, qr_url: `${config.publicUrl}/s/${shop.id}` });
+  ok(res, { token: auth.signToken(shop.id), shop: { ...publicShop(shop), phone }, qr_url: `${config.publicUrl}/s/${shop.id}`, billing: billing.summary(shop) });
 });
 
 route('GET', '/api/me', async (req, res, p, url) => {
   const shop = requireShop(req, url);
-  ok(res, { shop: { ...publicShop(shop), phone: shop.phone }, qr_url: `${config.publicUrl}/s/${shop.id}` });
+  ok(res, { shop: { ...publicShop(shop), phone: shop.phone }, qr_url: `${config.publicUrl}/s/${shop.id}`, billing: billing.summary(shop) });
 });
 
 route('PUT', '/api/me', async (req, res, p, url) => {
@@ -150,7 +159,8 @@ route('PUT', '/api/me', async (req, res, p, url) => {
 route('GET', '/api/shops/:code', async (req, res, p) => {
   const shop = shopRow(q.shopById.get(p.code.toUpperCase()));
   if (!shop) fail(404, 'Shop not found. Please scan the QR again.');
-  ok(res, { shop: publicShop(shop), online: events.listeners('shop:' + shop.id) > 0 });
+  // Customers only see "not accepting right now", never the billing reason
+  ok(res, { shop: { ...publicShop(shop), accepting: canAccept(shop) }, online: events.listeners('shop:' + shop.id) > 0 });
 });
 
 // QR code image for the shop's upload link (SVG, sharp at any print size)
@@ -164,7 +174,7 @@ route('GET', '/api/shops/:code/qr.svg', async (req, res, p) => {
 route('POST', '/api/shops/:code/uploads', async (req, res, p) => {
   const shop = shopRow(q.shopById.get(p.code.toUpperCase()));
   if (!shop) fail(404, 'Shop not found');
-  if (!shop.accepting) fail(403, 'This shop is not accepting prints right now');
+  if (!canAccept(shop)) fail(403, 'This shop is not accepting online prints right now. Please ask at the counter.');
   limit('up:' + clientIp(req), 40, 600e3);
   const { files: list } = await parseMultipart(req, config.maxFileMB * 1024 * 1024 + 64 * 1024);
   if (!list.length) fail(400, 'No file received');
@@ -188,7 +198,7 @@ route('POST', '/api/shops/:code/uploads', async (req, res, p) => {
 route('POST', '/api/shops/:code/jobs', async (req, res, p) => {
   const shop = shopRow(q.shopById.get(p.code.toUpperCase()));
   if (!shop) fail(404, 'Shop not found');
-  if (!shop.accepting) fail(403, 'This shop is not accepting prints right now');
+  if (!canAccept(shop)) fail(403, 'This shop is not accepting online prints right now. Please ask at the counter.');
   limit('job:' + clientIp(req), 15, 600e3);
   if (q.countRecentJobsByShop.get(shop.id).n >= 100) fail(429, 'The shop is very busy. Please try again shortly.');
   const b = await readJson(req);
@@ -306,6 +316,122 @@ function transition(action) {
 }
 for (const a of Object.keys(STATUS_FLOW)) route('POST', `/api/owner/jobs/:id/${a}`, transition(a));
 
+// ---------- subscription (owner) ----------
+const pushBilling = (shopId) => {
+  const s = shopRow(q.shopById.get(shopId));
+  if (s) events.publish('shop:' + shopId, 'billing', billing.summary(s));
+};
+
+route('GET', '/api/billing', async (req, res, p, url) => ok(res, billing.summary(requireShop(req, url))));
+
+route('POST', '/api/billing/order', async (req, res, p, url) => {
+  const shop = requireShop(req, url);
+  const b = await readJson(req);
+  if (!['month', 'year'].includes(b.period)) fail(400, 'Choose monthly or yearly');
+  if (!config.billing.razorpayKeyId || !config.billing.razorpayKeySecret) fail(400, 'Online payment is not set up yet. Please pay by UPI.');
+  limit('order:' + shop.id, 20, 3600e3);
+  const o = await billing.razorpayCreateOrder(shop, b.period);
+  ok(res, { ...o, name: config.billing.productName, description: b.period === 'year' ? 'Yearly plan' : 'Monthly plan',
+    prefill: { name: shop.owner_name, contact: shop.phone }, shop_name: shop.name });
+});
+
+route('POST', '/api/billing/verify', async (req, res, p, url) => {
+  const shop = requireShop(req, url);
+  const b = await readJson(req);
+  const order = q.orderById.get(String(b.razorpay_order_id || ''));
+  if (!order || order.shop_id !== shop.id) fail(404, 'Payment not found');
+  if (!billing.verifyCheckout(order.id, b.razorpay_payment_id, b.razorpay_signature)) fail(400, 'Payment could not be verified. If money was deducted, contact support.');
+  billing.settleOrder(order.id, String(b.razorpay_payment_id));
+  pushBilling(shop.id);
+  ok(res, billing.summary(shopRow(q.shopById.get(shop.id))));
+});
+
+// Razorpay webhook (backup in case the browser closes before /verify). Set it up in Razorpay Dashboard → Webhooks → event "order.paid".
+route('POST', '/api/billing/webhook', async (req, res) => {
+  const raw = await readBody(req, 512 * 1024);
+  if (!billing.verifyWebhook(raw, req.headers['x-razorpay-signature'])) fail(400, 'Bad signature');
+  let evt; try { evt = JSON.parse(raw.toString('utf8')); } catch { fail(400, 'Bad JSON'); }
+  const pay = evt?.payload?.payment?.entity;
+  const orderId = evt?.payload?.order?.entity?.id || pay?.order_id;
+  if (['order.paid', 'payment.captured'].includes(evt.event) && orderId) {
+    const r = billing.settleOrder(orderId, pay?.id);
+    if (r && r.order) pushBilling(r.order.shop_id);
+  }
+  ok(res, { ok: true });
+});
+
+// QR image for a UPI payment link (only upi://pay links are allowed)
+route('GET', '/api/upi-qr.svg', async (req, res, p, url) => {
+  const text = url.searchParams.get('t') || '';
+  if (!/^upi:\/\/pay\?/.test(text) || text.length > 400) fail(400, 'Invalid UPI link');
+  res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=3600' });
+  res.end(qrSvg(text));
+});
+
+// ---------- admin (you) ----------
+route('POST', '/api/admin/login', async (req, res) => {
+  limit('admin:' + clientIp(req), 8, 900e3);
+  if (!config.adminPassword) fail(403, 'Admin page is disabled. Set ADMIN_PASSWORD in .env');
+  const b = await readJson(req);
+  const a = Buffer.from(String(b.password || '')), e = Buffer.from(config.adminPassword);
+  if (a.length !== e.length || !require('node:crypto').timingSafeEqual(a, e)) fail(401, 'Wrong password');
+  ok(res, { token: auth.signToken('__admin__', 7) });
+});
+
+route('GET', '/api/admin/overview', async (req, res) => {
+  requireAdmin(req);
+  const since = Date.now() - 30 * 864e5;
+  const act = Object.fromEntries(q.shopActivity.all(since).map((r) => [r.shop_id, r]));
+  const shops = q.allShops.all().map(shopRow).map((s) => {
+    const st = billing.status(s);
+    return { id: s.id, name: s.name, owner_name: s.owner_name, phone: s.phone, area: s.area, created_at: s.created_at,
+      accepting: s.accepting, disabled: s.disabled, admin_note: s.admin_note, trial_ends: s.trial_ends, paid_until: s.paid_until,
+      custom_monthly: s.custom_monthly, custom_yearly: s.custom_yearly, prices: billing.prices(s),
+      state: st.state, until: st.until, days_left: st.days_left,
+      jobs_30d: act[s.id] ? act[s.id].jobs : 0, last_job: act[s.id] ? act[s.id].last_job : null,
+      online: events.listeners('shop:' + s.id) > 0 };
+  });
+  const payments = q.allPayments.all();
+  const month = new Date(); month.setDate(1); month.setHours(0, 0, 0, 0);
+  const count = (st) => shops.filter((s) => s.state === st).length;
+  ok(res, {
+    shops, payments,
+    totals: { shops: shops.length, active: count('active'), trial: count('trial'), grace: count('grace'), expired: count('expired'), disabled: count('disabled'),
+      revenue_this_month: payments.filter((x) => x.created_at >= month.getTime()).reduce((s, x) => s + x.amount, 0),
+      revenue_total: payments.reduce((s, x) => s + x.amount, 0) },
+    defaults: { month: config.billing.priceMonthly, year: config.billing.priceYearly, trial_days: config.billing.trialDays },
+  });
+});
+
+route('POST', '/api/admin/shops/:id/extend', async (req, res, p) => {
+  requireAdmin(req);
+  const shop = shopRow(q.shopById.get(p.id));
+  if (!shop) fail(404, 'Shop not found');
+  const b = await readJson(req);
+  const period = ['month', 'year', 'days'].includes(b.period) ? b.period : fail(400, 'Choose month, year or days');
+  const days = period === 'days' ? Math.floor(+b.days) : 0;
+  if (period === 'days' && !(days >= 1 && days <= 3660)) fail(400, 'Days must be 1 to 3660');
+  const amount = Number(b.amount ?? 0);
+  if (!Number.isFinite(amount) || amount < 0) fail(400, 'Invalid amount');
+  const r = billing.applyPayment(shop.id, { amount, period, days, method: 'manual', ref: str(b.note, 200) });
+  pushBilling(shop.id);
+  ok(res, r);
+});
+
+route('PUT', '/api/admin/shops/:id', async (req, res, p) => {
+  requireAdmin(req);
+  const shop = shopRow(q.shopById.get(p.id));
+  if (!shop) fail(404, 'Shop not found');
+  const b = await readJson(req);
+  const money = (v, cur) => v === undefined ? cur : (v === null || v === '' ? null : (Number.isFinite(+v) && +v >= 0 ? Math.round(+v * 100) / 100 : fail(400, 'Invalid price')));
+  const trialEnds = b.trial_ends !== undefined ? (Number.isFinite(+b.trial_ends) ? +b.trial_ends : fail(400, 'Invalid date')) : shop.trial_ends;
+  q.adminUpdateShop.run(money(b.custom_monthly, shop.custom_monthly), money(b.custom_yearly, shop.custom_yearly),
+    b.disabled !== undefined ? (b.disabled ? 1 : 0) : (shop.disabled ? 1 : 0),
+    b.admin_note !== undefined ? str(b.admin_note, 500) : shop.admin_note, trialEnds, shop.id);
+  pushBilling(shop.id);
+  ok(res, { ok: true });
+});
+
 route('GET', '/api/health', async (req, res) => ok(res, { ok: true }));
 
 // ---------- static pages ----------
@@ -319,6 +445,7 @@ async function serveFile(res, file) {
 function staticRoute(pathname) {
   if (pathname === '/') return path.join(PUBLIC_DIR, 'index.html');
   if (pathname === '/owner' || pathname === '/owner/') return path.join(PUBLIC_DIR, 'owner.html');
+  if (pathname === '/admin' || pathname === '/admin/') return path.join(PUBLIC_DIR, 'admin.html');
   if (/^\/s\/[A-Za-z0-9]+\/?$/.test(pathname)) return path.join(PUBLIC_DIR, 'customer.html');
   if (/^\/t\/[A-Za-z0-9_-]+\/?$/.test(pathname)) return path.join(PUBLIC_DIR, 'customer.html');
   if (pathname === '/shared/pricing.js') return path.join(SHARED_DIR, 'pricing.js');

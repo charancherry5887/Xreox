@@ -54,6 +54,22 @@ h2.sec{font-size:18px;margin:18px 0 10px}
 .toast{position:fixed;right:18px;bottom:18px;background:var(--navy);color:#fff;border-left:5px solid var(--yel);padding:12px 16px;border-radius:10px;box-shadow:0 10px 30px #0005;max-width:340px;z-index:9;transform:translateY(20px);opacity:0;transition:.3s;pointer-events:none}
 .toast.show{transform:none;opacity:1}
 .banner{background:var(--yel);color:var(--navy);border-radius:10px;padding:10px 14px;margin-bottom:12px;font-size:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+/* subscription */
+.planline{color:#fff;font-weight:700;font-size:13px;margin-bottom:6px}
+.subbanner{border-radius:10px;padding:12px 14px;margin-bottom:14px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;background:var(--yel);color:var(--navy);font-weight:500}
+.subbanner.bad{background:var(--red);color:#fff}.subbanner .btn{background:var(--navy)}
+.substatus{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center}
+.substatus .big{font:800 30px "Red Hat Display",sans-serif}
+.substatus .days{font:800 44px "Red Hat Display",sans-serif;color:var(--blue);text-align:right;line-height:1}
+.plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+.plan{background:#fff;border:2px solid var(--line);border-radius:14px;padding:20px;display:grid;gap:8px}
+.plan.best{border-color:var(--blue)}
+.plan .amt{font:800 38px "Red Hat Display",sans-serif}.plan .amt small{font:500 16px "Red Hat Text",sans-serif;color:var(--mut)}
+.save{background:var(--yel);color:var(--navy);font-size:12px;font-weight:700;border-radius:999px;padding:2px 10px;justify-self:start}
+#manualPay{margin-top:14px;display:grid;grid-template-columns:200px minmax(0,1fr);gap:18px;align-items:center}
+#manualPay img{width:200px;height:200px;border:1px solid var(--line);border-radius:8px}
+@media(max-width:560px){#manualPay{grid-template-columns:minmax(0,1fr)}}
+table.hist{width:100%;border-collapse:collapse;font-size:14px}table.hist td,table.hist th{text-align:left;padding:8px;border-bottom:1px solid var(--line)}
 @media print{body *{visibility:hidden}#poster,#poster *{visibility:visible}#poster{position:fixed;inset:0;margin:auto;border:3px solid #000;max-width:none;width:180mm;height:fit-content}}
 </style></head><body>
 
@@ -100,9 +116,11 @@ h2.sec{font-size:18px;margin:18px 0 10px}
       <button class=tab role=tab data-tab=prices aria-selected=false>Prices</button>
       <button class=tab role=tab data-tab=shop aria-selected=false>Shop details</button>
       <button class="tab hidden" role=tab data-tab=printer aria-selected=false id=printerTab>Printers</button>
-      <div class=stats><small>Today's earnings</small><strong id=earn>₹0</strong><small id=earnSub>0 jobs</small></div>
+      <button class=tab role=tab data-tab=plan aria-selected=false>Subscription <b id=planDot class=hidden>!</b></button>
+      <div class=stats><small id=planLine class=planline></small><small>Today's earnings</small><strong id=earn>₹0</strong><small id=earnSub>0 jobs</small></div>
     </nav>
     <main>
+      <div id=subBanner class="subbanner hidden" role=status></div>
       <section data-panel=jobs>
         <div id=notifBanner class="banner hidden">Turn on notifications so you never miss a print job. <button class=btn id=notifBtn>Turn on</button></div>
         <div id=webBanner class="banner hidden">You're using the browser version. Approve a job, then press "Open PDF" to print it. The Windows app prints automatically.</div>
@@ -132,6 +150,15 @@ h2.sec{font-size:18px;margin:18px 0 10px}
         <label style="display:flex;gap:8px;align-items:center;font-weight:500"><input type=checkbox name=autoPrint id=autoPrint style="width:22px;min-height:22px"> Print automatically when I approve (recommended)</label>
         <p class=err id=printerErr role=status></p>
         <div class=act><button class=btn>Save</button><button type=button class="btn ghost" id=testPrint>Print test page</button></div></form></section>
+      <section data-panel=plan class=hidden>
+        <div class="card substatus" id=subStatus></div>
+        <h2 class=sec>Choose a plan</h2>
+        <div class=plans id=plans></div>
+        <div id=manualPay class="card hidden"></div>
+        <p class=err id=payErr role=alert></p>
+        <h2 class=sec>Payment history</h2>
+        <div class=card id=payHistory></div>
+      </section>
     </main>
   </div>
 </div>

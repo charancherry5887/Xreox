@@ -96,6 +96,24 @@ Owners without the app can use the dashboard in any browser. There they press **
 
 ---
 
+## Subscriptions (charging shops)
+
+- Every new shop gets a **free trial** (`TRIAL_DAYS`, default 30).
+- Shops pay **monthly** (`PRICE_MONTHLY`) or **yearly** (`PRICE_YEARLY`) from the **Subscription** tab in their dashboard.
+- **7 days before** the trial or plan ends, the owner sees a yellow "Renew now" banner.
+- When it ends there is a **grace period** (`GRACE_DAYS`, default 3) with a red banner. After that, **customers can't send new prints** until the shop renews. Customers only see "not accepting online prints right now". The owner can still log in, see old jobs and pay.
+- Paying early never loses days: new time is added after the current end date.
+
+**Two ways to get paid:**
+1. **Manual UPI** (works immediately): set `PAY_UPI_ID` and `SUPPORT_PHONE`. Owners see a UPI QR for the exact amount and a "Send screenshot on WhatsApp" button. You then click **Add payment** on the admin page.
+2. **Razorpay** (automatic): set `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET`. Owners pay by UPI, card or netbanking, and the plan extends instantly. Add a webhook in Razorpay pointing to `https://YOUR-DOMAIN/api/billing/webhook` with the event `order.paid`.
+
+**Admin page:** `https://YOUR-DOMAIN/admin` (set `ADMIN_PASSWORD`). From there you can:
+- See every shop's status, days left, jobs in the last 30 days and whether the app is open.
+- Add a payment (monthly, yearly or free days) and set a special price (e.g. the ₹199 launch offer).
+- Change the trial end date, pause a shop, and keep private notes.
+- See revenue this month and in total.
+
 ## API (for future mobile apps)
 
 | Method | Path | Who | Purpose |

@@ -39,4 +39,24 @@ module.exports = {
   keepAnyHours: +(process.env.KEEP_ANY_HOURS || 24),
   // Uploads never turned into a job are removed after this long
   keepUnusedUploadMinutes: 60,
+
+  // ----- Subscription / billing -----
+  billing: {
+    trialDays: +(process.env.TRIAL_DAYS || 30),
+    graceDays: +(process.env.GRACE_DAYS || 3),        // shop keeps working this long after expiry
+    remindDays: +(process.env.REMIND_DAYS || 7),      // show "renew soon" banner this many days before
+    priceMonthly: +(process.env.PRICE_MONTHLY || 299), // rupees
+    priceYearly: +(process.env.PRICE_YEARLY || 2999),
+    productName: process.env.PRODUCT_NAME || 'PrintQR',
+    // Razorpay (optional). Without keys, owners see the manual UPI option instead.
+    razorpayKeyId: process.env.RAZORPAY_KEY_ID || '',
+    razorpayKeySecret: process.env.RAZORPAY_KEY_SECRET || '',
+    razorpayWebhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET || '',
+    // Manual payments: your UPI ID and WhatsApp number shown to shop owners
+    upiId: process.env.PAY_UPI_ID || '',
+    upiName: process.env.PAY_UPI_NAME || 'PrintQR',
+    supportPhone: process.env.SUPPORT_PHONE || '',
+  },
+  // Password for /admin (your own page to manage all shops). Empty = admin page disabled.
+  adminPassword: process.env.ADMIN_PASSWORD || '',
 };

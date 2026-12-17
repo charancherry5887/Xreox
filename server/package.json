@@ -7,7 +7,7 @@
   "engines": { "node": ">=22.5" },
   "scripts": {
     "start": "node --no-warnings src/server.js",
-    "test": "node --no-warnings --test test/pricing.test.js"
+    "test": "node --no-warnings --test test/pricing.test.js test/billing.test.js"
   },
   "dependencies": {
     "pdf-lib": "^1.17.1"
