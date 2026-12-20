@@ -22,13 +22,14 @@ th{font-size:13px;color:var(--mut);font-weight:700;background:var(--soft)}
 td small{display:block;color:var(--mut)}
 .st{font-size:12px;font-weight:700;padding:2px 10px;border-radius:999px;white-space:nowrap}
 .st-active{background:#d7f5e8;color:#0b6b46}.st-trial{background:#e3e7ff;color:#2a37a8}.st-grace{background:var(--yel);color:var(--navy)}
-.st-expired{background:#ffd9d2;color:#a2260f}.st-disabled{background:var(--line);color:var(--mut)}
+.st-expired{background:#ffd9d2;color:#a2260f}.st-free{background:#fff1b8;color:#6b5200}.st-disabled{background:var(--line);color:var(--mut)}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#c7ccdd;margin-right:4px}.dot.on{background:#1f9d6b}
 td .btn{min-height:36px;padding:6px 12px;font-size:14px}
 dialog{border:0;border-radius:14px;padding:22px;width:min(460px,94vw)}
 dialog::backdrop{background:#0b143399}
 dialog form{display:grid;gap:12px}
 .row{display:flex;gap:8px;justify-content:flex-end}
+.danger{border-top:1px solid var(--line);margin-top:6px;padding-top:14px;display:grid;gap:6px;justify-items:start}.danger .mut{font-size:13px}
 .login{max-width:380px;margin:80px auto;padding:0 18px}
 @media(max-width:700px){table.stack thead{display:none}table.stack tr{display:grid;padding:8px 0;border-bottom:1px solid var(--line)}table.stack td{border:0;padding:4px 10px}}
 </style></head><body>
@@ -43,7 +44,7 @@ dialog form{display:grid;gap:12px}
 <div class=wrap>
   <div class=kpis id=kpis></div>
   <div class=bar2><input id=search placeholder="Search shop, owner, phone, area or code" aria-label=Search>
-    <select id=filter aria-label="Filter by status"><option value="">All shops</option><option value=active>Paying</option><option value=trial>On trial</option><option value=grace>Grace period</option><option value=expired>Expired</option><option value=disabled>Paused</option><option value=soon>Ending in 7 days</option></select></div>
+    <select id=filter aria-label="Filter by status"><option value="">All shops</option><option value=active>Paying</option><option value=free>Free shops</option><option value=trial>On trial</option><option value=grace>Grace period</option><option value=expired>Expired</option><option value=disabled>Paused</option><option value=soon>Ending in 7 days</option></select></div>
   <div class=scroll><table class=stack><thead><tr><th>Shop</th><th>Owner</th><th>Plan</th><th>Usage (30 days)</th><th>Price</th><th></th></tr></thead><tbody id=rows></tbody></table></div>
   <h2 style="margin-top:28px">Recent payments</h2>
   <div class=scroll><table><thead><tr><th>Date</th><th>Shop</th><th>Amount</th><th>Plan</th><th>Valid till</th><th>Method / note</th></tr></thead><tbody id=pays></tbody></table></div>
@@ -62,11 +63,22 @@ dialog form{display:grid;gap:12px}
   <h2>Edit shop</h2><p class=mut id=editShop style="margin:0"></p>
   <label>Special monthly price (₹, blank = standard)<input type=number name=custom_monthly min=0 step=1></label>
   <label>Special yearly price (₹, blank = standard)<input type=number name=custom_yearly min=0 step=1></label>
+  <label style="display:flex;gap:8px;align-items:center;background:var(--soft);padding:10px;border-radius:8px"><input type=checkbox name=free_plan style="width:22px;min-height:22px"> <span><b>Free shop</b>: no subscription needed, never blocked</span></label>
   <label>Trial ends on<input type=date name=trial_ends></label>
   <label style="display:flex;gap:8px;align-items:center"><input type=checkbox name=disabled style="width:22px;min-height:22px"> Pause this shop (customers can't send prints)</label>
   <label>Private note<input name=admin_note maxlength=500></label>
   <p class=err id=editErr></p>
-  <div class=row><button type=button class="btn ghost" data-close>Cancel</button><button class=btn>Save</button></div></form></dialog>
+  <div class=row><button type=button class="btn ghost" data-close>Cancel</button><button class=btn>Save</button></div>
+  <div class=danger><b>Remove this shop</b><span class=mut>Deletes the account, its jobs and payment history. Their QR stops working.</span><button type=button class="btn red" id=openDel>Remove shop…</button></div></form></dialog>
+
+<dialog id=delDlg><form id=delForm>
+  <h2>Remove shop?</h2>
+  <p id=delText style="margin:0"></p>
+  <ul class=mut style="margin:0;padding-left:20px"><li>The owner is signed out and can't log in again</li><li>Their QR poster stops working</li><li>All their jobs, files and payment history are deleted</li></ul>
+  <p style="margin:0;font-weight:700">This can't be undone.</p>
+  <label><span>Type the shop code <b id=delCode></b> to confirm</span><input name=confirm autocomplete=off autocapitalize=characters></label>
+  <p class=err id=delErr></p>
+  <div class=row><button type=button class="btn ghost" data-close>Cancel</button><button class="btn red" id=delBtn disabled>Remove permanently</button></div></form></dialog>
 
 <script>
 {
@@ -75,7 +87,7 @@ const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const rs = (n) => '₹' + (Math.round(n * 100) / 100).toLocaleString('en-IN');
 const date = (ts) => ts ? new Date(ts).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
 const ago = (ts) => { if (!ts) return 'never'; const h = (Date.now() - ts) / 36e5; return h < 1 ? 'within the hour' : h < 24 ? Math.floor(h) + 'h ago' : Math.floor(h / 24) + 'd ago'; };
-const LABEL = { active: 'Paying', trial: 'Trial', grace: 'Grace', expired: 'Expired', disabled: 'Paused' };
+const LABEL = { free: 'Free', active: 'Paying', trial: 'Trial', grace: 'Grace', expired: 'Expired', disabled: 'Paused' };
 let token = null; try { token = localStorage.getItem('adminToken'); } catch {}
 let data = null, current = null;
 
@@ -98,7 +110,7 @@ async function load() {
   try { data = await api('/api/admin/overview'); } catch { return logout(); }
   $('#loginView').classList.add('hidden'); $('#appView').classList.remove('hidden');
   const t = data.totals;
-  $('#kpis').innerHTML = [['Shops', t.shops], ['Paying', t.active], ['On trial', t.trial], ['Grace / expired', t.grace + t.expired]].map(([l, v]) => `<div class=kpi><b>${v}</b><span>${l}</span></div>`).join('')
+  $('#kpis').innerHTML = [['Shops', t.shops], ['Paying', t.active], ['Free', t.free || 0], ['On trial', t.trial], ['Grace / expired', t.grace + t.expired]].map(([l, v]) => `<div class=kpi><b>${v}</b><span>${l}</span></div>`).join('')
     + `<div class="kpi money"><b>${rs(t.revenue_this_month)}</b><span>Collected this month</span></div><div class="kpi money"><b>${rs(t.revenue_total)}</b><span>Collected in total</span></div>`;
   render();
   $('#pays').innerHTML = data.payments.length ? data.payments.slice(0, 50).map((p) => `<tr><td>${date(p.created_at)}</td><td>${esc(p.shop_name)}</td><td>${rs(p.amount)}</td><td>${p.period === 'days' ? p.days + ' days' : p.period === 'year' ? 'Yearly' : 'Monthly'}</td><td>${date(p.until_ts)}</td><td>${p.method === 'razorpay' ? 'Razorpay' : 'Manual'}${p.ref ? '<small>' + esc(p.ref) + '</small>' : ''}</td></tr>`).join('')
@@ -111,7 +123,7 @@ function render() {
   $('#rows').innerHTML = list.map((x) => `<tr>
     <td><b>${esc(x.name)}</b><small>${esc(x.id)} · ${esc(x.area || '')}</small>${x.admin_note ? `<small>📝 ${esc(x.admin_note)}</small>` : ''}</td>
     <td>${esc(x.owner_name)}<small>${esc(x.phone)}</small></td>
-    <td><span class="st st-${x.state}">${LABEL[x.state]}</span><small>${x.state === 'trial' || x.state === 'active' ? x.days_left + ' days left · ' : ''}until ${date(x.until)}</small></td>
+    <td><span class="st st-${x.state}">${LABEL[x.state]}</span><small>${x.state === 'free' ? 'No payment needed' : (x.state === 'trial' || x.state === 'active' ? x.days_left + ' days left · ' : '') + 'until ' + date(x.until)}</small></td>
     <td>${x.jobs_30d} jobs<small><span class="dot${x.online ? ' on' : ''}"></span>${x.online ? 'App open now' : 'Last job ' + ago(x.last_job)}</small></td>
     <td>${rs(x.prices.month)}/mo<small>${rs(x.prices.year)}/yr${x.custom_monthly != null || x.custom_yearly != null ? ' · special' : ''}</small></td>
     <td style="white-space:nowrap"><button class=btn data-pay="${esc(x.id)}">Add payment</button> <button class="btn ghost" data-edit="${esc(x.id)}">Edit</button></td></tr>`).join('')
@@ -135,7 +147,7 @@ document.addEventListener('click', (e) => {
     f.custom_monthly.value = current.custom_monthly ?? ''; f.custom_yearly.value = current.custom_yearly ?? '';
     const d = current.trial_ends ? new Date(current.trial_ends) : null;
     f.trial_ends.value = d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : '';
-    f.disabled.checked = current.disabled; f.admin_note.value = current.admin_note || '';
+    f.disabled.checked = current.disabled; f.free_plan.checked = current.free_plan; f.admin_note.value = current.admin_note || '';
     $('#editDlg').showModal();
   }
 });
@@ -152,10 +164,24 @@ $('#payForm').onsubmit = async (e) => {
 $('#editForm').onsubmit = async (e) => {
   e.preventDefault(); const f = e.target;
   const [y, m, d] = (f.trial_ends.value || '').split('-').map(Number);
-  const body = { custom_monthly: f.custom_monthly.value, custom_yearly: f.custom_yearly.value, disabled: f.disabled.checked, admin_note: f.admin_note.value };
+  const body = { custom_monthly: f.custom_monthly.value, custom_yearly: f.custom_yearly.value, disabled: f.disabled.checked, free_plan: f.free_plan.checked, admin_note: f.admin_note.value };
   if (y) body.trial_ends = new Date(y, m - 1, d, 23, 59, 59).getTime();
   try { await api(`/api/admin/shops/${encodeURIComponent(current.id)}`, { method: 'PUT', body: JSON.stringify(body) }); $('#editDlg').close(); load(); }
   catch (err) { $('#editErr').textContent = err.message; }
+};
+$('#openDel').onclick = () => {
+  const f = $('#delForm'); f.reset(); $('#delErr').textContent = ''; $('#delBtn').disabled = true;
+  $('#delText').textContent = `${current.name} · ${current.owner_name} · ${current.phone}`;
+  $('#delCode').textContent = current.id;
+  $('#editDlg').close(); $('#delDlg').showModal(); f.confirm.focus();
+};
+$('#delForm').confirm.oninput = (e) => { $('#delBtn').disabled = e.target.value.trim().toUpperCase() !== current.id; };
+$('#delForm').onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    await api(`/api/admin/shops/${encodeURIComponent(current.id)}`, { method: 'DELETE', body: JSON.stringify({ confirm: e.target.confirm.value }) });
+    $('#delDlg').close(); load();
+  } catch (err) { $('#delErr').textContent = err.message; }
 };
 if (token) load(); else logout();
 }

@@ -95,6 +95,7 @@
     es.onerror = () => { conn.classList.remove('on'); conn.lastChild.textContent = 'Reconnecting…'; };
     es.addEventListener('new_job', (e) => { const j = JSON.parse(e.data); upsert(j); newJobAlert(j); });
     es.addEventListener('job', (e) => { upsert(JSON.parse(e.data)); });
+    es.addEventListener('removed', () => { logout(); document.querySelector('[data-mode=login]').click(); $('#loginErr').textContent = 'This shop account has been removed. Please contact support.'; });
     es.addEventListener('billing', (e) => { billingInfo = JSON.parse(e.data); renderBilling(); });
     es.addEventListener('shop', (e) => { shop = { ...shop, ...JSON.parse(e.data) }; renderShop(); });
   }
@@ -288,14 +289,14 @@
 
   // ================= Subscription =================
   const fmtDate = (ts) => ts ? new Date(ts).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
-  const STATE_LABEL = { trial: 'Free trial', active: 'Active', grace: 'Plan ended', expired: 'Expired', disabled: 'Paused by support' };
+  const STATE_LABEL = { free: 'Free plan', trial: 'Free trial', active: 'Active', grace: 'Plan ended', expired: 'Expired', disabled: 'Paused by support' };
   let payPeriod = 'month';
 
   function renderBilling() {
     const b = billingInfo; if (!b) return;
     const days = b.days_left, plural = (n) => `${n} day${n === 1 ? '' : 's'}`;
     // Sidebar line
-    $('#planLine').textContent = b.state === 'trial' ? `Free trial · ${plural(days)} left` : b.state === 'active' ? `Plan active · ${plural(days)} left` : STATE_LABEL[b.state];
+    $('#planLine').textContent = b.state === 'free' ? 'Free plan' : b.state === 'trial' ? `Free trial · ${plural(days)} left` : b.state === 'active' ? `Plan active · ${plural(days)} left` : STATE_LABEL[b.state];
     $('#planDot').classList.toggle('hidden', !b.remind && b.can_receive_jobs);
     // Banner on every tab
     const banner = $('#subBanner');
@@ -314,6 +315,14 @@
     $('#subStatus').innerHTML = `<div><span class=mut>Your plan</span><div class=big>${STATE_LABEL[b.state]}</div>
       <div class=mut>${b.state === 'trial' ? 'Trial ends' : b.state === 'active' ? 'Paid until' : 'Ended on'} ${fmtDate(b.until)}${b.state === 'grace' ? ` · customers blocked after ${fmtDate(b.grace_ends)}` : ''}</div></div>
       ${['trial', 'active'].includes(b.state) ? `<div class=days>${days}<div class=mut style="font-size:14px">days left</div></div>` : ''}`;
+
+    // Free shop: nothing to pay, hide plans
+    const isFree = b.state === 'free';
+    $$('[data-panel=plan] h2.sec')[0].classList.toggle('hidden', isFree);
+    $('#plans').classList.toggle('hidden', isFree);
+    if (isFree) {
+      $('#subStatus').innerHTML = `<div><span class=mut>Your plan</span><div class=big>Free plan</div><div class=mut>No subscription needed. Enjoy PrintQR!</div></div>`;
+    }
 
     // Plans
     const save = Math.max(0, Math.round(b.prices.month * 12 - b.prices.year));

@@ -385,7 +385,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
   const shops = q.allShops.all().map(shopRow).map((s) => {
     const st = billing.status(s);
     return { id: s.id, name: s.name, owner_name: s.owner_name, phone: s.phone, area: s.area, created_at: s.created_at,
-      accepting: s.accepting, disabled: s.disabled, admin_note: s.admin_note, trial_ends: s.trial_ends, paid_until: s.paid_until,
+      accepting: s.accepting, disabled: s.disabled, free_plan: s.free_plan, admin_note: s.admin_note, trial_ends: s.trial_ends, paid_until: s.paid_until,
       custom_monthly: s.custom_monthly, custom_yearly: s.custom_yearly, prices: billing.prices(s),
       state: st.state, until: st.until, days_left: st.days_left,
       jobs_30d: act[s.id] ? act[s.id].jobs : 0, last_job: act[s.id] ? act[s.id].last_job : null,
@@ -396,7 +396,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
   const count = (st) => shops.filter((s) => s.state === st).length;
   ok(res, {
     shops, payments,
-    totals: { shops: shops.length, active: count('active'), trial: count('trial'), grace: count('grace'), expired: count('expired'), disabled: count('disabled'),
+    totals: { shops: shops.length, active: count('active'), trial: count('trial'), grace: count('grace'), expired: count('expired'), disabled: count('disabled'), free: count('free'),
       revenue_this_month: payments.filter((x) => x.created_at >= month.getTime()).reduce((s, x) => s + x.amount, 0),
       revenue_total: payments.reduce((s, x) => s + x.amount, 0) },
     defaults: { month: config.billing.priceMonthly, year: config.billing.priceYearly, trial_days: config.billing.trialDays },
@@ -427,9 +427,25 @@ route('PUT', '/api/admin/shops/:id', async (req, res, p) => {
   const trialEnds = b.trial_ends !== undefined ? (Number.isFinite(+b.trial_ends) ? +b.trial_ends : fail(400, 'Invalid date')) : shop.trial_ends;
   q.adminUpdateShop.run(money(b.custom_monthly, shop.custom_monthly), money(b.custom_yearly, shop.custom_yearly),
     b.disabled !== undefined ? (b.disabled ? 1 : 0) : (shop.disabled ? 1 : 0),
-    b.admin_note !== undefined ? str(b.admin_note, 500) : shop.admin_note, trialEnds, shop.id);
+    b.admin_note !== undefined ? str(b.admin_note, 500) : shop.admin_note, trialEnds,
+    b.free_plan !== undefined ? (b.free_plan ? 1 : 0) : (shop.free_plan ? 1 : 0), shop.id);
   pushBilling(shop.id);
   ok(res, { ok: true });
+});
+
+// Remove a shop completely: account, jobs, payments history and any files still stored
+route('DELETE', '/api/admin/shops/:id', async (req, res, p) => {
+  requireAdmin(req);
+  const shop = shopRow(q.shopById.get(p.id));
+  if (!shop) fail(404, 'Shop not found');
+  const b = await readJson(req);
+  if (String(b.confirm || '').trim().toUpperCase() !== shop.id) fail(400, `Type the shop code ${shop.id} to confirm`);
+  const paths = q.shopFilePaths.all(shop.id, shop.id).map((r) => r.p);
+  q.deleteShop.run(shop.id); // jobs, uploads, payments and orders are removed with it
+  for (const f of paths) files.removeFile(f);
+  events.publish('shop:' + shop.id, 'removed', { id: shop.id }); // signs the owner's app out
+  console.log(`Admin removed shop ${shop.id} (${shop.name})`);
+  ok(res, { ok: true, removed: shop.id });
 });
 
 route('GET', '/api/health', async (req, res) => ok(res, { ok: true }));

@@ -47,3 +47,10 @@ test('order settles only once', () => {
   const after2 = shopRow(q.shopById.get('TST001')).paid_until;
   assert.ok(after1 > before + 360 * DAY); assert.equal(after1, after2);
 });
+test('free shop is never blocked and never reminded', () => {
+  const s = billing.status(shop({ free_plan: true, trial_ends: now - 100 * DAY }));
+  assert.equal(s.state, 'free'); assert.equal(s.can_receive_jobs, true); assert.equal(s.remind, false);
+});
+test('paused beats free', () => {
+  assert.equal(billing.status(shop({ free_plan: true, disabled: true })).can_receive_jobs, false);
+});

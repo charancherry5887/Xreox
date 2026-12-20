@@ -23,13 +23,14 @@ function addPeriod(fromTs, period, days) {
 }
 
 // Current subscription state of a shop
-//   state: 'trial' | 'active' | 'grace' | 'expired' | 'disabled'
+//   state: 'free' | 'trial' | 'active' | 'grace' | 'expired' | 'disabled'
 function status(shop, now = Date.now()) {
   const paid = shop.paid_until || 0;
   const trial = shop.trial_ends || 0;
   const until = Math.max(paid, trial);
   let state;
   if (shop.disabled) state = 'disabled';
+  else if (shop.free_plan) state = 'free';   // admin made this shop free: never blocked, no reminders
   else if (paid > now) state = 'active';
   else if (trial > now) state = 'trial';
   else if (now <= until + B.graceDays * DAY) state = 'grace';
@@ -40,7 +41,7 @@ function status(shop, now = Date.now()) {
     until,                                   // when the current trial/paid period ends
     days_left: Math.max(0, daysLeft),
     grace_ends: until + B.graceDays * DAY,
-    can_receive_jobs: state === 'trial' || state === 'active' || state === 'grace',
+    can_receive_jobs: ['free', 'trial', 'active', 'grace'].includes(state),
     remind: state === 'grace' || ((state === 'trial' || state === 'active') && daysLeft <= B.remindDays),
   };
 }

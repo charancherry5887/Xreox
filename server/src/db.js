@@ -80,6 +80,7 @@ addCol('custom_monthly', 'REAL');
 addCol('custom_yearly', 'REAL');
 addCol('disabled', 'INTEGER NOT NULL DEFAULT 0');
 addCol('admin_note', "TEXT NOT NULL DEFAULT ''");
+addCol('free_plan', 'INTEGER NOT NULL DEFAULT 0'); // 1 = never needs to pay
 // Existing shops get a fresh trial from today
 db.prepare(`UPDATE shops SET trial_ends = ? WHERE trial_ends IS NULL`).run(Date.now() + config.billing.trialDays * 864e5);
 
@@ -90,12 +91,12 @@ function shopRow(r) {
   return { id: r.id, name: r.name, owner_name: r.owner_name, phone: r.phone, area: r.area,
     prices: J(r.prices), accepting: !!r.accepting, created_at: r.created_at, pass_hash: r.pass_hash,
     trial_ends: r.trial_ends, paid_until: r.paid_until, custom_monthly: r.custom_monthly, custom_yearly: r.custom_yearly,
-    disabled: !!r.disabled, admin_note: r.admin_note };
+    disabled: !!r.disabled, admin_note: r.admin_note, free_plan: !!r.free_plan };
 }
 // Safe for customers: no login, billing or admin details
 function publicShop(s) {
   if (!s) return null;
-  const { pass_hash, phone, trial_ends, paid_until, custom_monthly, custom_yearly, disabled, admin_note, ...rest } = s;
+  const { pass_hash, phone, trial_ends, paid_until, custom_monthly, custom_yearly, disabled, admin_note, free_plan, ...rest } = s;
   return rest;
 }
 function jobRow(r) {
@@ -115,7 +116,7 @@ const q = {
   insertShop: db.prepare(`INSERT INTO shops (id,name,owner_name,phone,area,pass_hash,prices,accepting,created_at,trial_ends) VALUES (?,?,?,?,?,?,?,1,?,?)`),
   allShops: db.prepare(`SELECT * FROM shops ORDER BY created_at DESC`),
   setPaidUntil: db.prepare(`UPDATE shops SET paid_until = ? WHERE id = ?`),
-  adminUpdateShop: db.prepare(`UPDATE shops SET custom_monthly = ?, custom_yearly = ?, disabled = ?, admin_note = ?, trial_ends = ? WHERE id = ?`),
+  adminUpdateShop: db.prepare(`UPDATE shops SET custom_monthly = ?, custom_yearly = ?, disabled = ?, admin_note = ?, trial_ends = ?, free_plan = ? WHERE id = ?`),
   insertPayment: db.prepare(`INSERT INTO payments (id,shop_id,amount,period,days,method,ref,from_ts,until_ts,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)`),
   paymentsForShop: db.prepare(`SELECT * FROM payments WHERE shop_id = ? ORDER BY created_at DESC LIMIT 50`),
   paymentByRef: db.prepare(`SELECT * FROM payments WHERE ref = ? AND method = 'razorpay'`),
@@ -133,6 +134,8 @@ const q = {
   markUploadUsed: db.prepare(`UPDATE uploads SET used = 1 WHERE id = ?`),
   staleUploads: db.prepare(`SELECT * FROM uploads WHERE created_at < ?`),
   deleteUpload: db.prepare(`DELETE FROM uploads WHERE id = ?`),
+  shopFilePaths: db.prepare(`SELECT pdf_path AS p FROM jobs WHERE shop_id = ? AND pdf_path IS NOT NULL UNION ALL SELECT path AS p FROM uploads WHERE shop_id = ?`),
+  deleteShop: db.prepare(`DELETE FROM shops WHERE id = ?`),
 
   nextToken: db.prepare(`SELECT COALESCE(MAX(token), 0) + 1 AS t FROM jobs WHERE shop_id = ? AND day = ?`),
   insertJob: db.prepare(`INSERT INTO jobs (id,shop_id,token,day,customer_name,files,options,quote,price,status,access_key,pdf_path,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`),
