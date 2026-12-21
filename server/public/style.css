@@ -20,6 +20,7 @@ label{display:grid;gap:4px;font-size:14px;font-weight:500}
 .s-waiting{background:var(--yel);color:var(--navy)}.s-approved,.s-printing{background:var(--teal);color:var(--navy)}
 .s-done{background:var(--navy);color:#fff}.s-rejected,.s-failed{background:var(--red);color:#fff}.s-cancelled{background:var(--line);color:var(--mut)}
 .top{background:var(--navy);color:#fff}
-.logo{font:800 22px "Red Hat Display",sans-serif;color:#fff;text-decoration:none}.logo b{color:var(--yel)}
+.logo{display:inline-flex;align-items:center;gap:9px;font:800 22px "Red Hat Display",sans-serif;color:#fff;text-decoration:none;letter-spacing:-.01em}.logo b{color:var(--yel)}.logo img{display:block;border-radius:8px;flex:none}.logo img.wm{border-radius:0;width:auto}
+.logo.dark{color:var(--navy)}.logo.dark b{color:var(--blue)}
 .hidden{display:none!important}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}

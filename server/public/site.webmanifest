@@ -1,0 +1,15 @@
+{
+  "name": "PrintQR",
+  "short_name": "PrintQR",
+  "description": "QR printing for xerox shops",
+  "start_url": "/owner",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0b1433",
+  "theme_color": "#0b1433",
+  "icons": [
+    { "src": "/static/brand/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/static/brand/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/static/brand/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

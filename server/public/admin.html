@@ -3,6 +3,11 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
 <title>PrintQR · Admin</title>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" href="/static/brand/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/brand/apple-touch-icon.png">
+<link rel="manifest" href="/static/site.webmanifest">
+<meta name="theme-color" content="#0b1433">
 <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700;800&family=Red+Hat+Text:wght@400;500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/style.css">
 <style>
@@ -40,7 +45,7 @@ dialog form{display:grid;gap:12px}
   <p class=err id=loginErr></p><button class=btn>Log in</button></form></div>
 
 <div id=appView class=hidden>
-<header class=top><div class=in><a class=logo href="/admin">Print<b>QR</b></a><span>Admin</span><button class="btn ghost" id=refresh>Refresh</button><button class="btn ghost" id=logout>Log out</button></div></header>
+<header class=top><div class=in><a class=logo href="/admin"><img src="/static/brand/mark.svg" alt="" width=36 height=36><img class=wm src="/static/brand/wordmark-white.svg" alt="ProjectThanks" height=15></a><span>Admin</span><button class="btn ghost" id=refresh>Refresh</button><button class="btn ghost" id=logout>Log out</button></div></header>
 <div class=wrap>
   <div class=kpis id=kpis></div>
   <div class=bar2><input id=search placeholder="Search shop, owner, phone, area or code" aria-label=Search>

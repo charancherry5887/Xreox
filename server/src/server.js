@@ -460,6 +460,8 @@ async function serveFile(res, file) {
 }
 function staticRoute(pathname) {
   if (pathname === '/') return path.join(PUBLIC_DIR, 'index.html');
+  if (pathname === '/favicon.ico') return path.join(PUBLIC_DIR, 'favicon.ico');
+  if (pathname === '/apple-touch-icon.png') return path.join(PUBLIC_DIR, 'brand', 'apple-touch-icon.png');
   if (pathname === '/owner' || pathname === '/owner/') return path.join(PUBLIC_DIR, 'owner.html');
   if (pathname === '/admin' || pathname === '/admin/') return path.join(PUBLIC_DIR, 'admin.html');
   if (/^\/s\/[A-Za-z0-9]+\/?$/.test(pathname)) return path.join(PUBLIC_DIR, 'customer.html');
@@ -470,6 +472,86 @@ function staticRoute(pathname) {
     if (f.startsWith(PUBLIC_DIR + path.sep)) return f;
   }
   return null;
+}
+
+// ---------- Windows app download ----------
+// The installer is fetched once from WINDOWS_DOWNLOAD_URL (e.g. a GitHub Release "latest" link),
+// kept in DATA_DIR/download and served from this site, so shop owners download it straight from us.
+// Every hour the server checks whether a newer release exists and fetches it only if it changed.
+const DL_DIR = path.join(config.dataDir, 'download');
+const DL_FILE = path.join(DL_DIR, 'PrintQR-Setup.exe');
+const DL_SRC = path.join(DL_DIR, 'source.txt');
+const DL_CHECK_MS = +(process.env.DOWNLOAD_CHECK_MINUTES || 60) * 60e3;
+let dlChecking = null, dlCheckedAt = 0;
+const exists = (f) => fsp.stat(f).then(() => true, () => false);
+
+function ensureInstaller(force = false) {
+  const url = config.windowsDownloadUrl;
+  if (!/^https?:\/\//.test(url)) return Promise.resolve(null);
+  if (dlChecking) return dlChecking;
+  dlChecking = (async () => {
+    const have = await exists(DL_FILE);
+    if (have && !force && Date.now() - dlCheckedAt < DL_CHECK_MS) return DL_FILE;
+    try {
+      // Where does "latest" point right now? (changes when a new release is published)
+      const head = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(20000) });
+      const source = head.headers.get('location') || url;
+      const saved = await fsp.readFile(DL_SRC, 'utf8').catch(() => '');
+      if (have && saved === source) { dlCheckedAt = Date.now(); return DL_FILE; }
+      const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(10 * 60e3) });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.length < 1e6 || buf[0] !== 0x4d || buf[1] !== 0x5a) throw new Error('Not a Windows installer');
+      await fsp.mkdir(DL_DIR, { recursive: true });
+      const tmp = DL_FILE + '.tmp';
+      await fsp.writeFile(tmp, buf);
+      await fsp.rename(tmp, DL_FILE);
+      await fsp.writeFile(DL_SRC, source);
+      dlCheckedAt = Date.now();
+      console.log(`Windows installer updated (${(buf.length / 1048576).toFixed(1)} MB) from ${source}`);
+      return DL_FILE;
+    } catch (e) {
+      console.error('Could not refresh Windows installer:', e.message);
+      dlCheckedAt = Date.now() - DL_CHECK_MS + 5 * 60e3; // try again in 5 minutes
+      if (have) return DL_FILE; // keep serving the copy we already have
+      throw e;
+    }
+  })().finally(() => { dlChecking = null; });
+  return dlChecking;
+}
+
+async function sendInstaller(req, res, file) {
+  const st = await fsp.stat(file);
+  res.writeHead(200, { 'Content-Type': 'application/vnd.microsoft.portable-executable', 'Content-Length': st.size,
+    'Content-Disposition': 'attachment; filename="PrintQR-Setup.exe"', 'Cache-Control': 'no-cache' });
+  if (req.method === 'HEAD') return res.end();
+  fs.createReadStream(file).pipe(res);
+}
+
+async function windowsDownload(req, res) {
+  // 1. A file placed in public/download wins
+  const local = path.join(PUBLIC_DIR, 'download', 'PrintQR-Setup.exe');
+  if (await exists(local)) return sendInstaller(req, res, local);
+  // 2. Our cached copy of the latest release
+  if (config.windowsDownloadUrl) {
+    try {
+      const file = await ensureInstaller();
+      if (file) return sendInstaller(req, res, file);
+    } catch {
+      // Could not fetch it ourselves: send the browser to the release directly
+      res.writeHead(302, { Location: config.windowsDownloadUrl }); return res.end();
+    }
+  }
+  // 3. Nothing configured yet
+  const phone = config.billing.supportPhone;
+  const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+  res.end(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Download PrintQR</title>
+<link rel="icon" href="/favicon.ico"><link rel="stylesheet" href="/static/style.css"></head>
+<body style="display:grid;place-items:center;min-height:100vh;text-align:center;padding:20px"><div style="max-width:440px">
+<img src="/static/brand/mark.svg" width="72" height="72" alt="" style="border-radius:16px"><h1>The Windows app is coming soon</h1>
+<p class="mut">You can already use PrintQR in your browser.${phone ? ` For the Windows app, call or WhatsApp <b>${esc(phone)}</b>.` : ''}</p>
+<a class="btn" href="/owner">Open shop dashboard</a></div></body></html>`);
 }
 
 // ---------- server ----------
@@ -490,6 +572,7 @@ const server = http.createServer(async (req, res) => {
       fail(404, 'Not found');
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') fail(405, 'Method not allowed');
+    if (url.pathname === '/download/windows' || url.pathname === '/download') return await windowsDownload(req, res);
     const file = staticRoute(url.pathname);
     if (!file) fail(404, 'Not found');
     return await serveFile(res, file);
@@ -516,6 +599,11 @@ setInterval(() => cleanup().catch((e) => console.error('cleanup', e)), 5 * 60e3)
 
 if (require.main === module) {
   cleanup().catch(() => {});
+  // Fetch the Windows installer in the background so the first shop owner doesn't wait
+  if (config.windowsDownloadUrl) {
+    setTimeout(() => ensureInstaller().catch(() => {}), 5000);
+    setInterval(() => ensureInstaller().catch(() => {}), DL_CHECK_MS).unref();
+  }
   server.listen(config.port, () => {
     console.log(`PrintQR server running on port ${config.port}`);
     console.log(`  Owner dashboard: ${config.publicUrl}/owner`);

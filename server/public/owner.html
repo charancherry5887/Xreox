@@ -2,6 +2,11 @@
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PrintQR · Shop dashboard</title>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" href="/static/brand/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/brand/apple-touch-icon.png">
+<link rel="manifest" href="/static/site.webmanifest">
+<meta name="theme-color" content="#0b1433">
 <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700;800&family=Red+Hat+Text:wght@400;500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/style.css">
 <style>
@@ -46,6 +51,7 @@ h2.sec{font-size:18px;margin:18px 0 10px}
 .switch{display:flex;gap:6px}.switch button{flex:1}
 .switch button[aria-pressed=true]{background:var(--blue);color:#fff;border-color:var(--blue)}
 #poster{max-width:420px;margin:0 auto;background:#fff;border:3px solid var(--navy);border-radius:18px;padding:28px;text-align:center}
+#poster .pmark{display:block;margin:0 auto 10px;border-radius:12px}
 #poster .h{font:800 40px "Red Hat Display",sans-serif;color:var(--blue);line-height:1}
 #poster .n{font:800 22px "Red Hat Display",sans-serif;margin:8px 0 16px}
 #qr{display:grid;place-items:center;margin-bottom:16px}
@@ -74,7 +80,7 @@ table.hist{width:100%;border-collapse:collapse;font-size:14px}table.hist td,tabl
 </style></head><body>
 
 <div id=authView class="auth hidden">
-  <a class=logo href="/" style="color:var(--navy)">Print<b style="color:var(--blue)">QR</b></a>
+  <a class="logo dark" href="/"><img src="/static/brand/mark.svg" alt="" width=36 height=36><img class=wm src="/static/brand/wordmark-black.svg" alt="ProjectThanks" height=15></a>
   <div class=card>
     <div class=switch><button class="btn ghost" data-mode=register aria-pressed=true>New shop</button><button class="btn ghost" data-mode=login aria-pressed=false>Log in</button></div>
     <form id=regForm style="display:grid;gap:14px">
@@ -103,7 +109,7 @@ table.hist{width:100%;border-collapse:collapse;font-size:14px}table.hist td,tabl
 
 <div id=appView class=hidden>
   <header class=top><div class=in>
-    <a class=logo href="/owner">Print<b>QR</b></a>
+    <a class=logo href="/owner"><img src="/static/brand/mark.svg" alt="" width=36 height=36><img class=wm src="/static/brand/wordmark-white.svg" alt="ProjectThanks" height=15></a>
     <span class=shop id=shopTitle></span>
     <span id=conn class=conn><i></i><span>Connecting…</span></span>
     <label class=sw><input type=checkbox id=accepting> Accepting prints</label>
@@ -129,7 +135,7 @@ table.hist{width:100%;border-collapse:collapse;font-size:14px}table.hist td,tabl
       <section data-panel=qr class=hidden>
         <div class=card>
           <p class=mut style="margin-top:0">Print this poster and stick it at your counter. Every scan opens your shop's upload page.</p>
-          <div id=poster><div class=h>Scan to print</div><div class=n id=posterName></div><div id=qr></div>
+          <div id=poster><img class=pmark src="/static/brand/mark.svg" alt="" width=56 height=56><div class=h>Scan to print</div><div class=n id=posterName></div><div id=qr></div>
             <ol><li>Scan this QR with your phone camera</li><li>Enter your name and upload your file</li><li>See the price, send it, and collect at the counter</li></ol>
             <div class=u id=posterUrl></div></div>
           <div class=act style="justify-content:center;margin-top:16px"><button class=btn id=printPoster>Print poster</button><button class="btn ghost" id=dlPoster>Download as image</button><button class="btn ghost" id=copyLink>Copy link</button></div>

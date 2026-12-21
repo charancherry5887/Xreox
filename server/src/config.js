@@ -59,4 +59,7 @@ module.exports = {
   },
   // Password for /admin (your own page to manage all shops). Empty = admin page disabled.
   adminPassword: process.env.ADMIN_PASSWORD || '',
+  // Where the "Download for Windows" button points (e.g. a GitHub Release link).
+  // If server/public/download/PrintQR-Setup.exe exists, that file is used instead.
+  windowsDownloadUrl: process.env.WINDOWS_DOWNLOAD_URL || '',
 };

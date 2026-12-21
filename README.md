@@ -84,7 +84,11 @@ npm start                  # try it
 npm run dist               # builds dist/PrintQR-Setup.exe
 ```
 
-Upload `PrintQR-Setup.exe` to `server/public/download/` on the server. The **Download for Windows** button on your home page links to it.
+**Make the Download for Windows button work:** create a **public** GitHub repository (e.g. `printqr-download`), open **Releases → Draft a new release**, attach `PrintQR-Setup.exe` and publish. Then set this in `server/.env` and restart:
+```
+WINDOWS_DOWNLOAD_URL=https://github.com/YOUR-USER/printqr-download/releases/latest/download/PrintQR-Setup.exe
+```
+The server downloads the installer from that link, keeps its own copy, and serves it from your site: shop owners click **Download for Windows** and the file downloads straight from your domain. It checks for a newer release every hour (`DOWNLOAD_CHECK_MINUTES`). (Alternatively, put the file at `server/public/download/PrintQR-Setup.exe` before building the server.)
 
 What the app does:
 - Opens the owner dashboard and remembers the login.

@@ -278,8 +278,9 @@
     const g = c.getContext('2d');
     g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
     g.strokeStyle = '#0b1433'; g.lineWidth = 12; g.strokeRect(40, 40, W - 80, H - 80);
-    g.textAlign = 'center'; g.fillStyle = '#3b4fd8'; g.font = '800 130px "Red Hat Display", sans-serif'; g.fillText('Scan to print', W / 2, 260);
-    g.fillStyle = '#0b1433'; g.font = '800 70px "Red Hat Display", sans-serif'; g.fillText(shop.name, W / 2, 380, W - 160);
+    const mk = $('#poster .pmark'); if (mk && mk.complete) g.drawImage(mk, (W - 110) / 2, 70, 110, 110);
+    g.textAlign = 'center'; g.fillStyle = '#3b4fd8'; g.font = '800 130px "Red Hat Display", sans-serif'; g.fillText('Scan to print', W / 2, 300);
+    g.fillStyle = '#0b1433'; g.font = '800 70px "Red Hat Display", sans-serif'; g.fillText(shop.name, W / 2, 400, W - 160);
     g.imageSmoothingEnabled = false; g.drawImage(src, (W - 760) / 2, 450, 760, 760);
     g.font = '500 46px "Red Hat Text", sans-serif'; g.textAlign = 'left';
     ['1. Scan this QR with your phone camera', '2. Enter your name and upload your file', '3. See the price, send, collect at the counter'].forEach((t, i) => g.fillText(t, 140, 1330 + i * 80));
