@@ -62,4 +62,8 @@ module.exports = {
   // Where the "Download for Windows" button points (e.g. a GitHub Release link).
   // If server/public/download/PrintQR-Setup.exe exists, that file is used instead.
   windowsDownloadUrl: process.env.WINDOWS_DOWNLOAD_URL || '',
+  // Or: take PrintQR-Setup.exe from the latest release of a (private) GitHub repo, e.g. "charancherry5887/Xreox"
+  windowsDownloadRepo: process.env.WINDOWS_DOWNLOAD_REPO || '',
+  githubToken: process.env.GITHUB_TOKEN || '',
+  githubApi: (process.env.GITHUB_API || 'https://api.github.com').replace(/\/$/, ''),
 };

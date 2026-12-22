@@ -485,30 +485,45 @@ const DL_CHECK_MS = +(process.env.DOWNLOAD_CHECK_MINUTES || 60) * 60e3;
 let dlChecking = null, dlCheckedAt = 0;
 const exists = (f) => fsp.stat(f).then(() => true, () => false);
 
+const installerConfigured = () => !!(config.windowsDownloadRepo || /^https?:\/\//.test(config.windowsDownloadUrl));
+
+// Find the newest installer: returns a "source" id (changes with each new release) and how to download it
+async function resolveInstaller() {
+  if (config.windowsDownloadRepo) {
+    const h = { 'User-Agent': 'printqr-server', Accept: 'application/vnd.github+json', ...(config.githubToken ? { Authorization: 'Bearer ' + config.githubToken } : {}) };
+    const r = await fetch(`${config.githubApi}/repos/${config.windowsDownloadRepo}/releases/latest`, { headers: h, signal: AbortSignal.timeout(20000) });
+    if (r.status === 401 || r.status === 404) throw new Error(`GitHub said ${r.status}: check GITHUB_TOKEN and WINDOWS_DOWNLOAD_REPO, and that a release exists`);
+    if (!r.ok) throw new Error('GitHub API HTTP ' + r.status);
+    const rel = await r.json();
+    const a = (rel.assets || []).find((x) => x.name === 'PrintQR-Setup.exe') || (rel.assets || []).find((x) => /\.exe$/i.test(x.name));
+    if (!a) throw new Error(`Release ${rel.tag_name} has no .exe attached`);
+    return { source: `${rel.tag_name}#${a.id}#${a.updated_at}`, url: a.url, headers: { ...h, Accept: 'application/octet-stream' } };
+  }
+  const head = await fetch(config.windowsDownloadUrl, { redirect: 'manual', signal: AbortSignal.timeout(20000) });
+  return { source: head.headers.get('location') || config.windowsDownloadUrl, url: config.windowsDownloadUrl, headers: {} };
+}
+
 function ensureInstaller(force = false) {
-  const url = config.windowsDownloadUrl;
-  if (!/^https?:\/\//.test(url)) return Promise.resolve(null);
+  if (!installerConfigured()) return Promise.resolve(null);
   if (dlChecking) return dlChecking;
   dlChecking = (async () => {
     const have = await exists(DL_FILE);
     if (have && !force && Date.now() - dlCheckedAt < DL_CHECK_MS) return DL_FILE;
     try {
-      // Where does "latest" point right now? (changes when a new release is published)
-      const head = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(20000) });
-      const source = head.headers.get('location') || url;
+      const src = await resolveInstaller();
       const saved = await fsp.readFile(DL_SRC, 'utf8').catch(() => '');
-      if (have && saved === source) { dlCheckedAt = Date.now(); return DL_FILE; }
-      const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(10 * 60e3) });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
+      if (have && saved === src.source) { dlCheckedAt = Date.now(); return DL_FILE; }
+      const res = await fetch(src.url, { headers: src.headers, redirect: 'follow', signal: AbortSignal.timeout(10 * 60e3) });
+      if (!res.ok) throw new Error('Download HTTP ' + res.status);
       const buf = Buffer.from(await res.arrayBuffer());
       if (buf.length < 1e6 || buf[0] !== 0x4d || buf[1] !== 0x5a) throw new Error('Not a Windows installer');
       await fsp.mkdir(DL_DIR, { recursive: true });
       const tmp = DL_FILE + '.tmp';
       await fsp.writeFile(tmp, buf);
       await fsp.rename(tmp, DL_FILE);
-      await fsp.writeFile(DL_SRC, source);
+      await fsp.writeFile(DL_SRC, src.source);
       dlCheckedAt = Date.now();
-      console.log(`Windows installer updated (${(buf.length / 1048576).toFixed(1)} MB) from ${source}`);
+      console.log(`Windows installer updated (${(buf.length / 1048576).toFixed(1)} MB) from ${src.source.split('#')[0]}`);
       return DL_FILE;
     } catch (e) {
       console.error('Could not refresh Windows installer:', e.message);
@@ -533,13 +548,13 @@ async function windowsDownload(req, res) {
   const local = path.join(PUBLIC_DIR, 'download', 'PrintQR-Setup.exe');
   if (await exists(local)) return sendInstaller(req, res, local);
   // 2. Our cached copy of the latest release
-  if (config.windowsDownloadUrl) {
+  if (installerConfigured()) {
     try {
       const file = await ensureInstaller();
       if (file) return sendInstaller(req, res, file);
     } catch {
-      // Could not fetch it ourselves: send the browser to the release directly
-      res.writeHead(302, { Location: config.windowsDownloadUrl }); return res.end();
+      // Could not fetch it ourselves: a public link can still be used directly
+      if (/^https?:\/\//.test(config.windowsDownloadUrl)) { res.writeHead(302, { Location: config.windowsDownloadUrl }); return res.end(); }
     }
   }
   // 3. Nothing configured yet
@@ -600,7 +615,7 @@ setInterval(() => cleanup().catch((e) => console.error('cleanup', e)), 5 * 60e3)
 if (require.main === module) {
   cleanup().catch(() => {});
   // Fetch the Windows installer in the background so the first shop owner doesn't wait
-  if (config.windowsDownloadUrl) {
+  if (installerConfigured()) {
     setTimeout(() => ensureInstaller().catch(() => {}), 5000);
     setInterval(() => ensureInstaller().catch(() => {}), DL_CHECK_MS).unref();
   }
